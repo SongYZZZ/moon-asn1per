@@ -1,0 +1,5 @@
+import {
+  "SongYZZZ/moon-asn1per" @per,
+}
+
+pkgtype(kind: "executable")
