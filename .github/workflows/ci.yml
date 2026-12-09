@@ -1,0 +1,81 @@
+name: moon-asn1per CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hustcer/setup-moonbit@v1.22
+        with:
+          version: '0.10.9+6e6c44045'
+          core-version: '0.10.9+6e6c44045'
+
+      - name: Toolchain version
+        run: moon version --all
+
+      - name: Format check
+        run: moon fmt --check
+
+      - name: Typecheck across native, js, and wasm-gc
+        run: |
+          moon check --target native --deny-warn
+          moon check --target js --deny-warn
+          moon check --target wasm-gc --deny-warn
+
+      - name: Test suite across native, js, and wasm-gc
+        run: |
+          moon test --target native --deny-warn
+          moon test --target js --deny-warn
+          moon test --target wasm-gc --deny-warn
+
+      - name: Build and interface snapshot
+        run: |
+          moon build
+          moon info
+
+      - name: CLI smoke tests across all 3 targets
+        run: |
+          moon run --target native cmd/main -- version
+          moon run --target js cmd/main -- version
+          moon run --target wasm-gc cmd/main -- version
+          moon run --target native cmd/main -- bench 200
+
+      - name: Run all 10 examples
+        run: |
+          for ex in basic_uper v2x_cam rrc_choice aper_aligned bit_trace extensible_open_type permitted_alphabet fragmentation_16k asn_parser_cli adversarial_budget; do
+            echo "=== Running examples/$ex ==="
+            moon run "examples/$ex"
+          done
+
+      - name: Package listing check
+        run: moon package --list
+
+  interop-asn1tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hustcer/setup-moonbit@v1.22
+        with:
+          version: '0.10.9+6e6c44045'
+          core-version: '0.10.9+6e6c44045'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install asn1tools 0.169.0
+        run: pip install --no-cache-dir asn1tools==0.169.0
+
+      - name: Run 80-case UPER & APER differential oracle
+        run: python3 scripts/diff_asn1tools.py
