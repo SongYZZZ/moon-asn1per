@@ -1,0 +1,9 @@
+_build/
+target/
+.mooncakes/
+*.pyc
+__pycache__/
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

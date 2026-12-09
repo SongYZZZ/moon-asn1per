@@ -1,0 +1,15 @@
+name = "SongYZZZ/moon-asn1per"
+
+version = "0.1.0"
+
+readme = "README.md"
+
+repository = "https://github.com/SongYZZZ/moon-asn1per"
+
+license = "Apache-2.0"
+
+keywords = [ "asn1", "per", "uper", "aper", "x691", "codec", "v2x", "telecom" ]
+
+preferred_target = "wasm-gc"
+
+description = "Pure MoonBit ITU-T X.691 ASN.1 Packed Encoding Rules (UPER & APER) schema runtime, .asn subset parser, bit-level codec, bit-offset tracer, JSON bridge, and CLI"
