@@ -2,7 +2,7 @@
 /// Result of a traced PER decode operation.
 pub struct DecodeResult {
   value : PerValue
-  total_bits : Int
+  total_bits : Int32
   trace : Array[BitTraceEntry]
 }
 
@@ -19,8 +19,8 @@ priv struct DecodeCtx {
 fn DecodeCtx::push_trace(
   self : DecodeCtx,
   path : String,
-  start_bit : Int,
-  end_bit : Int,
+  start_bit : Int32,
+  end_bit : Int32,
   rule : String,
   summary : String,
 ) -> Unit {
@@ -99,7 +99,7 @@ fn decode_per_inner(
         "root type '\{root_name}' not found in schema",
       )
   }
-  let ctx : DecodeCtx = { schema, variant, budget, record_trace, trace: [] }
+  let ctx : DecodeCtx = { schema, variant, budget, record_trace, trace: [], }
   let r = BitReader::new(data, budget)
   let value = decode_type(ctx, r, root_ty, 0, root_name)
   let consumed_bits = r.bit_offset()
@@ -114,7 +114,7 @@ fn decode_per_inner(
       "\{pad_bits} zero bit(s)",
     )
   }
-  { value, total_bits: consumed_bits, trace: ctx.trace }
+  { value, total_bits: consumed_bits, trace: ctx.trace, }
 }
 
 ///|
@@ -122,7 +122,7 @@ fn decode_type(
   ctx : DecodeCtx,
   r : BitReader,
   ty : AsnType,
-  depth : Int,
+  depth : Int32,
   path : String,
 ) -> PerValue raise {
   if depth > ctx.budget.max_depth {
@@ -302,7 +302,7 @@ fn read_fragmented_bitstring_bits(
   variant : PerVariant,
   budget : CodecBudget,
   path : String,
-) -> (Array[Byte], Int) raise {
+) -> (Array[Byte], Int32) raise {
   let out : Array[Byte] = []
   let mut total_bits = 0
   let mut fragments = 0
@@ -514,7 +514,7 @@ fn decode_octetstring(
 ///|
 fn read_known_mult_chars(
   r : BitReader,
-  count : Int,
+  count : Int32,
   eff : EffectiveAlphabet,
   variant : PerVariant,
   sb : StringBuilder,
@@ -572,7 +572,7 @@ fn read_fragmented_chars(
   budget : CodecBudget,
   path : String,
 ) -> String raise {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   let mut total = 0
   let mut fragments = 0
   while true {
@@ -681,7 +681,7 @@ fn decode_restricted_string(
             Aper => if max * b > 16 { let _ = r.align_to_octet(strict, path~) }
             Uper => ()
           }
-          let sb = StringBuilder::new()
+          let sb = StringBuilder()
           read_known_mult_chars(r, max, eff, ctx.variant, sb, path)
           sb.to_string()
         }
@@ -710,7 +710,7 @@ fn decode_restricted_string(
             Aper => if max * b >= 16 { let _ = r.align_to_octet(strict, path~) }
             Uper => ()
           }
-          let sb = StringBuilder::new()
+          let sb = StringBuilder()
           read_known_mult_chars(r, len, eff, ctx.variant, sb, path)
           sb.to_string()
         }
@@ -741,7 +741,7 @@ fn decode_sequence(
   root : Array[SeqField],
   extensible : Bool,
   exts : Array[SeqExtension],
-  depth : Int,
+  depth : Int32,
   path : String,
 ) -> PerValue raise {
   let strict = ctx.budget.strict_trailing_zero_bits
@@ -927,7 +927,7 @@ fn decode_sequence_of(
   r : BitReader,
   elem : AsnType,
   sc : SizeConstraint,
-  depth : Int,
+  depth : Int32,
   path : String,
 ) -> PerValue raise {
   let strict = ctx.budget.strict_trailing_zero_bits
@@ -1037,7 +1037,7 @@ fn decode_choice(
   root : Array[ChoiceAlt],
   extensible : Bool,
   exts : Array[ChoiceAlt],
-  depth : Int,
+  depth : Int32,
   path : String,
 ) -> PerValue raise {
   let start = r.bit_offset()

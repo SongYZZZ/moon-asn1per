@@ -149,7 +149,7 @@ fn parse_cli_flags(
 }
 
 ///|
-fn parse_positive_int(s : String) -> Int? {
+fn parse_positive_int(s : String) -> Int32? {
   if s.length() == 0 {
     return None
   }
@@ -201,7 +201,7 @@ pub fn run_cli(args : Array[String]) -> String {
     match parse_asn1_module(pos[0]) {
       Ok(schema) => {
         let names = schema.type_names()
-        let sb = StringBuilder::new()
+        let sb = StringBuilder()
         sb.write_string("{\"ok\":true,\"module\":")
         sb.write_string(json_escape_string(schema.module_name))
         sb.write_string(",\"type_count\":\{names.length()},\"types\":[")
@@ -338,7 +338,7 @@ fn cli_help_json() -> String {
 }
 
 ///|
-fn run_cli_bench(iterations : Int) -> String {
+fn run_cli_bench(iterations : Int32) -> String {
   let asn =
     #|BenchV2X DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     #|  StationType ::= ENUMERATED { unknown(0), pedestrian(1), passengerCar(5), ..., rsu(15) }

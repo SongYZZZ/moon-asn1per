@@ -2,11 +2,11 @@
 /// Resource and strictness budget enforced during schema validation,
 /// encoding, and decoding to prevent bit/depth/fragmentation exhaustion.
 pub struct CodecBudget {
-  max_bits : Int
-  max_depth : Int
-  max_items : Int
-  max_fragments : Int
-  max_string_len : Int
+  max_bits : Int32
+  max_depth : Int32
+  max_items : Int32
+  max_fragments : Int32
+  max_string_len : Int32
   strict_trailing_zero_bits : Bool
 }
 
@@ -26,11 +26,11 @@ pub fn CodecBudget::default() -> CodecBudget {
 ///|
 /// Construct a custom budget with explicit limits.
 pub fn CodecBudget::new(
-  max_bits : Int,
-  max_depth : Int,
-  max_items : Int,
-  max_fragments : Int,
-  max_string_len : Int,
+  max_bits : Int32,
+  max_depth : Int32,
+  max_items : Int32,
+  max_fragments : Int32,
+  max_string_len : Int32,
   strict_trailing_zero_bits : Bool,
 ) -> CodecBudget {
   {
@@ -47,7 +47,7 @@ pub fn CodecBudget::new(
 /// Return a copy with updated `max_bits`.
 pub fn CodecBudget::with_max_bits(
   self : CodecBudget,
-  max_bits : Int,
+  max_bits : Int32,
 ) -> CodecBudget {
   { ..self, max_bits, }
 }
@@ -56,7 +56,7 @@ pub fn CodecBudget::with_max_bits(
 /// Return a copy with updated `max_depth`.
 pub fn CodecBudget::with_max_depth(
   self : CodecBudget,
-  max_depth : Int,
+  max_depth : Int32,
 ) -> CodecBudget {
   { ..self, max_depth, }
 }
@@ -65,7 +65,7 @@ pub fn CodecBudget::with_max_depth(
 /// Return a copy with updated `max_items`.
 pub fn CodecBudget::with_max_items(
   self : CodecBudget,
-  max_items : Int,
+  max_items : Int32,
 ) -> CodecBudget {
   { ..self, max_items, }
 }
@@ -74,7 +74,7 @@ pub fn CodecBudget::with_max_items(
 /// Return a copy with updated `max_fragments`.
 pub fn CodecBudget::with_max_fragments(
   self : CodecBudget,
-  max_fragments : Int,
+  max_fragments : Int32,
 ) -> CodecBudget {
   { ..self, max_fragments, }
 }
@@ -83,7 +83,7 @@ pub fn CodecBudget::with_max_fragments(
 /// Return a copy with updated `max_string_len`.
 pub fn CodecBudget::with_max_string_len(
   self : CodecBudget,
-  max_string_len : Int,
+  max_string_len : Int32,
 ) -> CodecBudget {
   { ..self, max_string_len, }
 }

@@ -2,8 +2,8 @@
 /// Size constraint on BIT STRING, OCTET STRING, character strings, and SEQUENCE OF.
 pub(all) enum SizeConstraint {
   Unbounded
-  Bounded(Int, Int, Bool) // (min, max, extensible)
-  SemiConstrained(Int, Bool) // (min, extensible)
+  Bounded(Int32, Int32, Bool) // (min, max, extensible)
+  SemiConstrained(Int32, Bool) // (min, extensible)
 }
 
 ///|
@@ -56,7 +56,7 @@ pub struct EnumItem {
 ///|
 /// Create an `EnumItem`.
 pub fn EnumItem::new(name : String, value : Int64) -> EnumItem {
-  { name, value }
+  { name, value, }
 }
 
 ///|
@@ -71,13 +71,13 @@ pub struct SeqField {
 ///|
 /// Create a required `SEQUENCE` field.
 pub fn SeqField::required(name : String, field_type : AsnType) -> SeqField {
-  { name, field_type, optional: false, default_val: None }
+  { name, field_type, optional: false, default_val: None, }
 }
 
 ///|
 /// Create an `OPTIONAL` `SEQUENCE` field.
 pub fn SeqField::optional(name : String, field_type : AsnType) -> SeqField {
-  { name, field_type, optional: true, default_val: None }
+  { name, field_type, optional: true, default_val: None, }
 }
 
 ///|
@@ -87,7 +87,7 @@ pub fn SeqField::with_default(
   field_type : AsnType,
   default_val : DefaultVal,
 ) -> SeqField {
-  { name, field_type, optional: false, default_val: Some(default_val) }
+  { name, field_type, optional: false, default_val: Some(default_val), }
 }
 
 ///|
@@ -121,7 +121,7 @@ pub struct ChoiceAlt {
 ///|
 /// Create a `ChoiceAlt`.
 pub fn ChoiceAlt::new(name : String, alt_type : AsnType) -> ChoiceAlt {
-  { name, alt_type }
+  { name, alt_type, }
 }
 
 ///|
@@ -150,7 +150,7 @@ pub struct TypeDef {
 ///|
 /// Create a `TypeDef`.
 pub fn TypeDef::new(name : String, body : AsnType) -> TypeDef {
-  { name, body }
+  { name, body, }
 }
 
 ///|
@@ -166,9 +166,9 @@ pub struct Schema {
 pub fn Schema::new(
   module_name : String,
   types : Array[TypeDef],
-  automatic_tags? : Bool = true,
+  automatic_tags~ : Bool = true,
 ) -> Schema {
-  { module_name, automatic_tags, types }
+  { module_name, automatic_tags, types, }
 }
 
 ///|
@@ -184,7 +184,7 @@ pub fn Schema::find_type(self : Schema, name : String) -> AsnType? {
 
 ///|
 /// Return the number of named type definitions in the schema.
-pub fn Schema::type_count(self : Schema) -> Int {
+pub fn Schema::type_count(self : Schema) -> Int32 {
   self.types.length()
 }
 
@@ -201,8 +201,8 @@ pub fn Schema::type_names(self : Schema) -> Array[String] {
 ///|
 /// Return the canonical ascending ASCII code points for a known-multiplier string's base alphabet.
 /// Returns empty array for `UTF8String` (which is not a known-multiplier character string).
-pub fn base_alphabet_codes(kind : StringKind) -> Array[Int] {
-  let out : Array[Int] = []
+pub fn base_alphabet_codes(kind : StringKind) -> Array[Int32] {
+  let out : Array[Int32] = []
   match kind {
     IA5String =>
       for c = 0; c <= 127; c = c + 1 {
@@ -232,7 +232,7 @@ pub fn base_alphabet_codes(kind : StringKind) -> Array[Int] {
 
 ///|
 /// Check whether `code` is in a sorted ascending `Array[Int]`.
-pub fn sorted_codes_contains(codes : Array[Int], code : Int) -> Bool {
+pub fn sorted_codes_contains(codes : Array[Int32], code : Int32) -> Bool {
   let mut lo = 0
   let mut hi = codes.length() - 1
   while lo <= hi {
@@ -251,7 +251,7 @@ pub fn sorted_codes_contains(codes : Array[Int], code : Int) -> Bool {
 
 ///|
 /// Find index of `code` in a sorted ascending `Array[Int]`, or `-1` if absent.
-pub fn sorted_codes_index(codes : Array[Int], code : Int) -> Int {
+pub fn sorted_codes_index(codes : Array[Int32], code : Int32) -> Int32 {
   let mut lo = 0
   let mut hi = codes.length() - 1
   while lo <= hi {
@@ -271,16 +271,16 @@ pub fn sorted_codes_index(codes : Array[Int], code : Int) -> Int {
 ///|
 /// Effective permitted alphabet info for a known-multiplier character string.
 pub struct EffectiveAlphabet {
-  codes : Array[Int] // sorted ascending unique code points
-  bits_uper : Int
-  bits_aper : Int
+  codes : Array[Int32] // sorted ascending unique code points
+  bits_uper : Int32
+  bits_aper : Int32
   use_raw_code_uper : Bool
   use_raw_code_aper : Bool
 }
 
 ///|
 /// Round bit width `b` up to the next power of 2 for APER (0, 1, 2, 4, 8) per X.691 §30.5.2.
-fn round_up_pow2(b : Int) -> Int {
+fn round_up_pow2(b : Int32) -> Int32 {
   if b <= 0 {
     0
   } else if b == 1 {
@@ -311,7 +311,7 @@ pub fn compute_effective_alphabet(
       "UTF8String does not have a known-multiplier permitted alphabet",
     )
   }
-  let codes : Array[Int] = match permitted {
+  let codes : Array[Int32] = match permitted {
     None => base
     Some(spec) => {
       if spec.length() == 0 {
@@ -323,7 +323,7 @@ pub fn compute_effective_alphabet(
           "permitted alphabet FROM(...) cannot be empty",
         )
       }
-      let collected : Array[Int] = []
+      let collected : Array[Int32] = []
       for ch in spec {
         let code = ch.to_int()
         if !sorted_codes_contains(base, code) {
@@ -372,15 +372,15 @@ pub fn compute_effective_alphabet(
   // otherwise encode its 0-based index in the sorted effective alphabet.
   let use_raw_code_uper = bits_uper > 0 && max_code < 1 << bits_uper
   let use_raw_code_aper = bits_aper > 0 && max_code < 1 << bits_aper
-  { codes, bits_uper, bits_aper, use_raw_code_uper, use_raw_code_aper }
+  { codes, bits_uper, bits_aper, use_raw_code_uper, use_raw_code_aper, }
 }
 
 ///|
 /// Single field-level bit-offset trace entry emitted during traced encode or decode.
 pub struct BitTraceEntry {
   path : String
-  start_bit : Int
-  bit_len : Int
+  start_bit : Int32
+  bit_len : Int32
   rule : String
   summary : String
 }
@@ -389,10 +389,10 @@ pub struct BitTraceEntry {
 /// Create a `BitTraceEntry`.
 pub fn BitTraceEntry::new(
   path : String,
-  start_bit : Int,
-  bit_len : Int,
+  start_bit : Int32,
+  bit_len : Int32,
   rule : String,
   summary : String,
 ) -> BitTraceEntry {
-  { path, start_bit, bit_len, rule, summary }
+  { path, start_bit, bit_len, rule, summary, }
 }

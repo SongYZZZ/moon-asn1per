@@ -115,7 +115,7 @@ test "16K fragmentation roundtrip on SEQUENCE OF and IA5String in UPER and APER"
     }
   }
   // IA5String of 16385 chars
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   for i = 0; i < 16385; i = i + 1 {
     sb.write_char((65 + i % 26).to_char().unwrap())
   }

@@ -2,17 +2,17 @@
 /// Deterministic Park-Miller LCG PRNG (`a = 48271, m = 2147483647`) using Schrage's
 /// method so sequences are identical across native, js, and wasm-gc.
 struct DetPrng {
-  mut state : Int
+  mut state : Int32
 }
 
 ///|
-fn DetPrng::new(seed : Int) -> DetPrng {
+fn DetPrng::new(seed : Int32) -> DetPrng {
   let s = if seed <= 0 { 1 } else { seed % 2147483647 }
-  { state: if s == 0 { 1 } else { s } }
+  { state: if s == 0 { 1 } else { s }, }
 }
 
 ///|
-fn DetPrng::next_int(self : DetPrng) -> Int {
+fn DetPrng::next_int(self : DetPrng) -> Int32 {
   let q = 44488
   let r = 3399
   let hi = self.state / q
@@ -23,7 +23,7 @@ fn DetPrng::next_int(self : DetPrng) -> Int {
 }
 
 ///|
-fn DetPrng::next_range(self : DetPrng, lo : Int, hi : Int) -> Int {
+fn DetPrng::next_range(self : DetPrng, lo : Int32, hi : Int32) -> Int32 {
   if hi <= lo {
     return lo
   }
@@ -49,7 +49,7 @@ fn DetPrng::next_bool(self : DetPrng) -> Bool {
 }
 
 ///|
-fn DetPrng::next_bytes(self : DetPrng, len : Int) -> Array[Byte] {
+fn DetPrng::next_bytes(self : DetPrng, len : Int32) -> Array[Byte] {
   let out : Array[Byte] = []
   for _i = 0; _i < len; _i = _i + 1 {
     out.push((self.next_int() & 0xFF).to_byte())
@@ -61,14 +61,14 @@ fn DetPrng::next_bytes(self : DetPrng, len : Int) -> Array[Byte] {
 fn DetPrng::next_string_from(
   self : DetPrng,
   alphabet : String,
-  len : Int,
+  len : Int32,
 ) -> String {
   let chars : Array[Char] = []
   for ch in alphabet {
     chars.push(ch)
   }
   let n = chars.length()
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   for _i = 0; _i < len; _i = _i + 1 {
     sb.write_char(chars[self.next_int() % n])
   }

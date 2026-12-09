@@ -2,7 +2,7 @@
 /// Result of a traced PER encode operation.
 pub struct EncodeResult {
   bytes : Array[Byte]
-  total_bits : Int
+  total_bits : Int32
   trace : Array[BitTraceEntry]
 }
 
@@ -19,8 +19,8 @@ priv struct EncodeCtx {
 fn EncodeCtx::push_trace(
   self : EncodeCtx,
   path : String,
-  start_bit : Int,
-  end_bit : Int,
+  start_bit : Int32,
+  end_bit : Int32,
   rule : String,
   summary : String,
 ) -> Unit {
@@ -149,7 +149,7 @@ fn encode_per_inner(
         "root type '\{root_name}' not found in schema",
       )
   }
-  let ctx : EncodeCtx = { schema, variant, budget, record_trace, trace: [] }
+  let ctx : EncodeCtx = { schema, variant, budget, record_trace, trace: [], }
   let w = BitWriter::new(budget)
   encode_type(ctx, w, root_ty, val, 0, root_name)
   let total_bits = w.bit_length()
@@ -164,7 +164,7 @@ fn encode_per_inner(
       "\{pad_bits} zero bit(s)",
     )
   }
-  { bytes, total_bits, trace: ctx.trace }
+  { bytes, total_bits, trace: ctx.trace, }
 }
 
 ///|
@@ -173,7 +173,7 @@ fn encode_type(
   w : BitWriter,
   ty : AsnType,
   val : PerValue,
-  depth : Int,
+  depth : Int32,
   path : String,
 ) -> Unit raise {
   if depth > ctx.budget.max_depth {
@@ -419,7 +419,7 @@ fn encode_enumerated(
 fn write_fragmented_bitstring_bits(
   w : BitWriter,
   data : Array[Byte],
-  bit_len : Int,
+  bit_len : Int32,
   variant : PerVariant,
   path : String,
 ) -> Unit raise {
@@ -638,9 +638,9 @@ fn encode_octetstring(
 ///|
 fn write_known_mult_chars(
   w : BitWriter,
-  codes : Array[Int],
-  offset : Int,
-  count : Int,
+  codes : Array[Int32],
+  offset : Int32,
+  count : Int32,
   eff : EffectiveAlphabet,
   variant : PerVariant,
   path : String,
@@ -670,7 +670,7 @@ fn write_known_mult_chars(
 ///|
 fn write_fragmented_chars(
   w : BitWriter,
-  codes : Array[Int],
+  codes : Array[Int32],
   eff : EffectiveAlphabet,
   variant : PerVariant,
   path : String,
@@ -746,7 +746,7 @@ fn encode_restricted_string(
     _ => ()
   }
   let eff = compute_effective_alphabet(kind, permitted, path)
-  let codes : Array[Int] = []
+  let codes : Array[Int32] = []
   for ch in s {
     let c = ch.to_int()
     if !sorted_codes_contains(eff.codes, c) {
@@ -839,7 +839,7 @@ fn resolve_seq_field_encode(
   fields : Array[NamedVal],
   f : SeqField,
   path : String,
-  bit_offset : Int,
+  bit_offset : Int32,
 ) -> PerValue? raise {
   match find_named_val(fields, f.name) {
     Some(fv) =>
@@ -875,7 +875,7 @@ fn encode_sequence(
   extensible : Bool,
   exts : Array[SeqExtension],
   val : PerValue,
-  depth : Int,
+  depth : Int32,
   path : String,
 ) -> Unit raise {
   let fields = match val {
@@ -1111,7 +1111,7 @@ fn encode_sequence_of(
   elem : AsnType,
   sc : SizeConstraint,
   val : PerValue,
-  depth : Int,
+  depth : Int32,
   path : String,
 ) -> Unit raise {
   let items = match val {
@@ -1253,7 +1253,7 @@ fn encode_choice(
   extensible : Bool,
   exts : Array[ChoiceAlt],
   val : PerValue,
-  depth : Int,
+  depth : Int32,
   path : String,
 ) -> Unit raise {
   let (alt_name, inner) = coerce_choice(val, path)

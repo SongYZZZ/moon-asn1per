@@ -386,7 +386,7 @@ test "adversarial: 0-bit message with non-zero byte rejected when strict" {
 
 ///|
 test "adversarial: JSON deep nesting rejected without stack overflow" {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   for _i = 0; _i < 80; _i = _i + 1 {
     sb.write_char('[')
   }

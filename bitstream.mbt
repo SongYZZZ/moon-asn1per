@@ -3,25 +3,25 @@
 /// bit-offset tracking.
 pub struct BitWriter {
   bytes : Array[Byte]
-  mut bit_len : Int
-  max_bits : Int
+  mut bit_len : Int32
+  max_bits : Int32
 }
 
 ///|
 /// Create a new `BitWriter` bounded by `budget.max_bits`.
 pub fn BitWriter::new(budget : CodecBudget) -> BitWriter {
-  { bytes: [], bit_len: 0, max_bits: budget.max_bits }
+  { bytes: [], bit_len: 0, max_bits: budget.max_bits, }
 }
 
 ///|
 /// Total number of bits written so far.
-pub fn BitWriter::bit_length(self : BitWriter) -> Int {
+pub fn BitWriter::bit_length(self : BitWriter) -> Int32 {
   self.bit_len
 }
 
 ///|
 /// Current bit offset within the current octet (`0..7`).
-pub fn BitWriter::bit_in_octet(self : BitWriter) -> Int {
+pub fn BitWriter::bit_in_octet(self : BitWriter) -> Int32 {
   self.bit_len % 8
 }
 
@@ -29,7 +29,7 @@ pub fn BitWriter::bit_in_octet(self : BitWriter) -> Int {
 /// Ensure writing `count` additional bits will not exceed `max_bits`.
 fn BitWriter::ensure_capacity(
   self : BitWriter,
-  count : Int,
+  count : Int32,
   path : String,
 ) -> Unit raise {
   if count < 0 {
@@ -57,7 +57,7 @@ fn BitWriter::ensure_capacity(
 pub fn BitWriter::write_bit(
   self : BitWriter,
   bit : Bool,
-  path? : String = "",
+  path~ : String = "",
 ) -> Unit raise {
   self.ensure_capacity(1, path)
   let bit_idx = self.bit_len % 8
@@ -79,8 +79,8 @@ pub fn BitWriter::write_bit(
 pub fn BitWriter::write_bits_u64(
   self : BitWriter,
   value : UInt64,
-  count : Int,
-  path? : String = "",
+  count : Int32,
+  path~ : String = "",
 ) -> Unit raise {
   if count < 0 || count > 64 {
     raise make_error(
@@ -105,9 +105,9 @@ pub fn BitWriter::write_bits_u64(
 /// Write the lowest `count` (`0..31`) bits of non-negative `value` in MSB-first order.
 pub fn BitWriter::write_bits_int(
   self : BitWriter,
-  value : Int,
-  count : Int,
-  path? : String = "",
+  value : Int32,
+  count : Int32,
+  path~ : String = "",
 ) -> Unit raise {
   if count < 0 || count > 31 {
     raise make_error(
@@ -129,7 +129,7 @@ pub fn BitWriter::write_bits_int(
 pub fn BitWriter::write_byte(
   self : BitWriter,
   b : Byte,
-  path? : String = "",
+  path~ : String = "",
 ) -> Unit raise {
   self.ensure_capacity(8, path)
   if self.bit_len % 8 == 0 {
@@ -145,7 +145,7 @@ pub fn BitWriter::write_byte(
 pub fn BitWriter::write_bytes(
   self : BitWriter,
   data : Array[Byte],
-  path? : String = "",
+  path~ : String = "",
 ) -> Unit raise {
   let n = data.length()
   if n == 0 {
@@ -177,8 +177,8 @@ pub fn BitWriter::write_bytes(
 pub fn BitWriter::write_bit_bytes(
   self : BitWriter,
   data : Array[Byte],
-  bit_count : Int,
-  path? : String = "",
+  bit_count : Int32,
+  path~ : String = "",
 ) -> Unit raise {
   if bit_count < 0 {
     raise make_error(
@@ -227,8 +227,8 @@ pub fn BitWriter::write_bit_bytes(
 /// Returns the number of padding bits written.
 pub fn BitWriter::align_to_octet(
   self : BitWriter,
-  path? : String = "",
-) -> Int raise {
+  path~ : String = "",
+) -> Int32 raise {
   let rem = self.bit_len % 8
   if rem == 0 {
     return 0
@@ -267,8 +267,8 @@ pub fn BitWriter::to_raw_bytes(self : BitWriter) -> Array[Byte] {
 /// MSB-first checked bit reader with resource budget and trailing-bit verification.
 pub struct BitReader {
   bytes : Array[Byte]
-  total_bits : Int
-  mut pos : Int
+  total_bits : Int32
+  mut pos : Int32
 }
 
 ///|
@@ -288,18 +288,18 @@ pub fn BitReader::new(
       "input length \{byte_len} bytes exceeds max_bits budget (\{budget.max_bits})",
     )
   }
-  { bytes: data, total_bits: byte_len * 8, pos: 0 }
+  { bytes: data, total_bits: byte_len * 8, pos: 0, }
 }
 
 ///|
 /// Current read cursor bit offset.
-pub fn BitReader::bit_offset(self : BitReader) -> Int {
+pub fn BitReader::bit_offset(self : BitReader) -> Int32 {
   self.pos
 }
 
 ///|
 /// Remaining unread bits in the buffer.
-pub fn BitReader::remaining_bits(self : BitReader) -> Int {
+pub fn BitReader::remaining_bits(self : BitReader) -> Int32 {
   self.total_bits - self.pos
 }
 
@@ -307,7 +307,7 @@ pub fn BitReader::remaining_bits(self : BitReader) -> Int {
 /// Check that at least `count` bits remain to be read.
 fn BitReader::ensure_available(
   self : BitReader,
-  count : Int,
+  count : Int32,
   path : String,
 ) -> Unit raise {
   if count < 0 {
@@ -332,7 +332,7 @@ fn BitReader::ensure_available(
 
 ///|
 /// Read a single bit in MSB-first order.
-pub fn BitReader::read_bit(self : BitReader, path? : String = "") -> Bool raise {
+pub fn BitReader::read_bit(self : BitReader, path~ : String = "") -> Bool raise {
   self.ensure_available(1, path)
   let byte_idx = self.pos / 8
   let bit_idx = self.pos % 8
@@ -346,8 +346,8 @@ pub fn BitReader::read_bit(self : BitReader, path? : String = "") -> Bool raise 
 /// Read `count` (`0..64`) bits as an unsigned 64-bit integer (MSB-first).
 pub fn BitReader::read_bits_u64(
   self : BitReader,
-  count : Int,
-  path? : String = "",
+  count : Int32,
+  path~ : String = "",
 ) -> UInt64 raise {
   if count < 0 || count > 64 {
     raise make_error(
@@ -374,9 +374,9 @@ pub fn BitReader::read_bits_u64(
 /// Read `count` (`0..31`) bits as a non-negative `Int` (MSB-first).
 pub fn BitReader::read_bits_int(
   self : BitReader,
-  count : Int,
-  path? : String = "",
-) -> Int raise {
+  count : Int32,
+  path~ : String = "",
+) -> Int32 raise {
   if count < 0 || count > 31 {
     raise make_error(
       Bitstream,
@@ -396,7 +396,7 @@ pub fn BitReader::read_bits_int(
 /// Read one octet (8 bits).
 pub fn BitReader::read_byte(
   self : BitReader,
-  path? : String = "",
+  path~ : String = "",
 ) -> Byte raise {
   self.ensure_available(8, path)
   if self.pos % 8 == 0 {
@@ -412,8 +412,8 @@ pub fn BitReader::read_byte(
 /// Read `count` octets into a new byte array.
 pub fn BitReader::read_bytes(
   self : BitReader,
-  count : Int,
-  path? : String = "",
+  count : Int32,
+  path~ : String = "",
 ) -> Array[Byte] raise {
   if count < 0 {
     raise make_error(
@@ -452,8 +452,8 @@ pub fn BitReader::read_bytes(
 /// Read `bit_count` bits into a packed MSB-first byte array (trailing unused bits zeroed).
 pub fn BitReader::read_bit_bytes(
   self : BitReader,
-  bit_count : Int,
-  path? : String = "",
+  bit_count : Int32,
+  path~ : String = "",
 ) -> Array[Byte] raise {
   if bit_count < 0 {
     raise make_error(
@@ -486,8 +486,8 @@ pub fn BitReader::read_bit_bytes(
 pub fn BitReader::align_to_octet(
   self : BitReader,
   strict_zero : Bool,
-  path? : String = "",
-) -> Int raise {
+  path~ : String = "",
+) -> Int32 raise {
   let rem = self.pos % 8
   if rem == 0 {
     return 0
@@ -517,7 +517,7 @@ pub fn BitReader::align_to_octet(
 pub fn BitReader::verify_trailing_bits(
   self : BitReader,
   strict_zero : Bool,
-  path? : String = "",
+  path~ : String = "",
 ) -> Unit raise {
   if !strict_zero {
     return
@@ -557,7 +557,7 @@ pub fn BitReader::verify_trailing_bits(
 /// Encode a byte array as lowercase hexadecimal ASCII.
 pub fn bytes_to_hex(data : Array[Byte]) -> String {
   let digits = "0123456789abcdef"
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   for i = 0; i < data.length(); i = i + 1 {
     let v = data[i].to_int()
     let hi = (v >> 4) & 0xF
@@ -577,7 +577,7 @@ pub fn hex_to_bytes(hex : String) -> Result[Array[Byte], PerError] {
 }
 
 ///|
-fn hex_nibble(ch : Char, offset : Int) -> Int raise {
+fn hex_nibble(ch : Char, offset : Int32) -> Int32 raise {
   let code = ch.to_int()
   if code >= '0'.to_int() && code <= '9'.to_int() {
     code - '0'.to_int()
@@ -598,7 +598,7 @@ fn hex_nibble(ch : Char, offset : Int) -> Int raise {
 
 ///|
 fn hex_to_bytes_inner(hex : String) -> Array[Byte] raise {
-  let nibbles : Array[Int] = []
+  let nibbles : Array[Int32] = []
   let mut idx = 0
   for ch in hex {
     if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '_' {

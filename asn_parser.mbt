@@ -23,7 +23,7 @@ priv enum AsnTokKind {
 ///|
 priv struct AsnTok {
   kind : AsnTokKind
-  offset : Int
+  offset : Int32
 }
 
 ///|
@@ -86,19 +86,19 @@ fn lex_asn1(src : String) -> Array[AsnTok] raise {
     }
     // `::=`
     if ch == ':' && i + 2 < n && chars[i + 1] == ':' && chars[i + 2] == '=' {
-      tokens.push({ kind: Assign, offset: i })
+      tokens.push({ kind: Assign, offset: i, })
       i = i + 3
       continue
     }
     // `...` or `..`
     if ch == '.' {
       if i + 2 < n && chars[i + 1] == '.' && chars[i + 2] == '.' {
-        tokens.push({ kind: Ellipsis, offset: i })
+        tokens.push({ kind: Ellipsis, offset: i, })
         i = i + 3
         continue
       }
       if i + 1 < n && chars[i + 1] == '.' {
-        tokens.push({ kind: DotDot, offset: i })
+        tokens.push({ kind: DotDot, offset: i, })
         i = i + 2
         continue
       }
@@ -113,10 +113,10 @@ fn lex_asn1(src : String) -> Array[AsnTok] raise {
     // `[[` or `[`
     if ch == '[' {
       if i + 1 < n && chars[i + 1] == '[' {
-        tokens.push({ kind: LBracket2, offset: i })
+        tokens.push({ kind: LBracket2, offset: i, })
         i = i + 2
       } else {
-        tokens.push({ kind: LBracket, offset: i })
+        tokens.push({ kind: LBracket, offset: i, })
         i = i + 1
       }
       continue
@@ -124,41 +124,41 @@ fn lex_asn1(src : String) -> Array[AsnTok] raise {
     // `]]` or `]`
     if ch == ']' {
       if i + 1 < n && chars[i + 1] == ']' {
-        tokens.push({ kind: RBracket2, offset: i })
+        tokens.push({ kind: RBracket2, offset: i, })
         i = i + 2
       } else {
-        tokens.push({ kind: RBracket, offset: i })
+        tokens.push({ kind: RBracket, offset: i, })
         i = i + 1
       }
       continue
     }
     if ch == '{' {
-      tokens.push({ kind: LBrace, offset: i })
+      tokens.push({ kind: LBrace, offset: i, })
       i = i + 1
       continue
     }
     if ch == '}' {
-      tokens.push({ kind: RBrace, offset: i })
+      tokens.push({ kind: RBrace, offset: i, })
       i = i + 1
       continue
     }
     if ch == '(' {
-      tokens.push({ kind: LParen, offset: i })
+      tokens.push({ kind: LParen, offset: i, })
       i = i + 1
       continue
     }
     if ch == ')' {
-      tokens.push({ kind: RParen, offset: i })
+      tokens.push({ kind: RParen, offset: i, })
       i = i + 1
       continue
     }
     if ch == ',' {
-      tokens.push({ kind: Comma, offset: i })
+      tokens.push({ kind: Comma, offset: i, })
       i = i + 1
       continue
     }
     if ch == '|' {
-      tokens.push({ kind: Pipe, offset: i })
+      tokens.push({ kind: Pipe, offset: i, })
       i = i + 1
       continue
     }
@@ -166,7 +166,7 @@ fn lex_asn1(src : String) -> Array[AsnTok] raise {
     if ch == '"' {
       let start = i
       i = i + 1
-      let sb = StringBuilder::new()
+      let sb = StringBuilder()
       let mut closed = false
       while i < n {
         if chars[i] == '"' {
@@ -192,7 +192,7 @@ fn lex_asn1(src : String) -> Array[AsnTok] raise {
           "unterminated ASN.1 string literal",
         )
       }
-      tokens.push({ kind: StrLit(sb.to_string()), offset: start })
+      tokens.push({ kind: StrLit(sb.to_string()), offset: start, })
       continue
     }
     // Signed or unsigned integer literal
@@ -254,13 +254,13 @@ fn lex_asn1(src : String) -> Array[AsnTok] raise {
       } else {
         acc.reinterpret_as_int64()
       }
-      tokens.push({ kind: Number(val), offset: start })
+      tokens.push({ kind: Number(val), offset: start, })
       continue
     }
     // Identifier / keyword (letters, digits, hyphens, underscores; cannot end on double hyphen)
     if is_ident_start(ch) {
       let start = i
-      let sb = StringBuilder::new()
+      let sb = StringBuilder()
       while i < n {
         let c = chars[i]
         if c == '-' && i + 1 < n && chars[i + 1] == '-' {
@@ -273,7 +273,7 @@ fn lex_asn1(src : String) -> Array[AsnTok] raise {
           break
         }
       }
-      tokens.push({ kind: Ident(sb.to_string()), offset: start })
+      tokens.push({ kind: Ident(sb.to_string()), offset: start, })
       continue
     }
     raise make_error(
@@ -284,7 +284,7 @@ fn lex_asn1(src : String) -> Array[AsnTok] raise {
       "unexpected character '\{ch}' in ASN.1 input",
     )
   }
-  tokens.push({ kind: Eof, offset: n })
+  tokens.push({ kind: Eof, offset: n, })
   tokens
 }
 
@@ -310,7 +310,7 @@ fn is_ident_continue(ch : Char) -> Bool {
 ///|
 priv struct AsnParser {
   tokens : Array[AsnTok]
-  mut pos : Int
+  mut pos : Int32
 }
 
 ///|
@@ -476,7 +476,7 @@ fn AsnParser::consume_comma(self : AsnParser) -> Bool {
 pub fn parse_asn1_module(source : String) -> Result[Schema, PerError] {
   try {
     let tokens = lex_asn1(source)
-    let p : AsnParser = { tokens, pos: 0 }
+    let p : AsnParser = { tokens, pos: 0, }
     let schema = p.parse_module()
     validate_schema_inner(schema)
     Ok(schema)
@@ -490,7 +490,7 @@ pub fn parse_asn1_module(source : String) -> Result[Schema, PerError] {
 pub fn parse_asn1_module_unchecked(source : String) -> Result[Schema, PerError] {
   try {
     let tokens = lex_asn1(source)
-    let p : AsnParser = { tokens, pos: 0 }
+    let p : AsnParser = { tokens, pos: 0, }
     Ok(p.parse_module())
   } catch {
     e => Err(unwrap_per_error(e))
@@ -607,7 +607,7 @@ fn AsnParser::skip_optional_tag(self : AsnParser, path : String) -> Unit raise {
 fn AsnParser::parse_type(
   self : AsnParser,
   path : String,
-  depth : Int,
+  depth : Int32,
 ) -> AsnType raise {
   if depth > 64 {
     raise make_error(
@@ -913,7 +913,7 @@ fn AsnParser::parse_from_alphabet(
   path : String,
 ) -> String raise {
   self.expect_lparen(path)
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   while true {
     let tok = self.advance()
     let s = match tok.kind {
@@ -972,7 +972,7 @@ fn AsnParser::parse_from_alphabet(
 }
 
 ///|
-fn single_char_code(s : String, offset : Int, path : String) -> Int raise {
+fn single_char_code(s : String, offset : Int32, path : String) -> Int32 raise {
   let mut count = 0
   let mut code = 0
   for ch in s {
@@ -1053,7 +1053,7 @@ fn AsnParser::parse_enumerated(
 fn AsnParser::parse_sequence(
   self : AsnParser,
   path : String,
-  depth : Int,
+  depth : Int32,
 ) -> AsnType raise {
   self.expect_lbrace(path)
   let root : Array[SeqField] = []
@@ -1140,7 +1140,7 @@ fn AsnParser::parse_sequence(
 fn AsnParser::parse_seq_field(
   self : AsnParser,
   path : String,
-  depth : Int,
+  depth : Int32,
 ) -> SeqField raise {
   let name = self.expect_ident(path)
   let field_path = "\{path}.\{name}"
@@ -1154,7 +1154,7 @@ fn AsnParser::parse_seq_field(
     let _ = self.advance()
     default_val = Some(self.parse_default_val(field_path))
   }
-  { name, field_type, optional, default_val }
+  { name, field_type, optional, default_val, }
 }
 
 ///|
@@ -1191,7 +1191,7 @@ fn AsnParser::parse_default_val(
 fn AsnParser::parse_choice(
   self : AsnParser,
   path : String,
-  depth : Int,
+  depth : Int32,
 ) -> AsnType raise {
   self.expect_lbrace(path)
   let root : Array[ChoiceAlt] = []

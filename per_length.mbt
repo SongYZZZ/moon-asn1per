@@ -1,7 +1,7 @@
 ///|
 /// Compute the minimum number of bits needed to represent unsigned integer `max_val`
 /// (i.e. `ceil(log2(max_val + 1))`). Returns 0 when `max_val == 0UL`.
-pub fn u64_bit_length(max_val : UInt64) -> Int {
+pub fn u64_bit_length(max_val : UInt64) -> Int32 {
   let mut v = max_val
   let mut bits = 0
   while v > 0UL {
@@ -13,7 +13,7 @@ pub fn u64_bit_length(max_val : UInt64) -> Int {
 
 ///|
 /// Minimum number of octets required to encode a non-negative `UInt64` (>= 1).
-pub fn min_unsigned_octets(v : UInt64) -> Int {
+pub fn min_unsigned_octets(v : UInt64) -> Int32 {
   let mut x = v
   let mut octets = 1
   while x > 0xFFUL {
@@ -61,7 +61,7 @@ pub fn encode_twos_complement(v : Int64) -> Array[Byte] {
 /// Decode minimal two's-complement big-endian octets (1..8 bytes) to `Int64`.
 pub fn decode_twos_complement(
   octets : Array[Byte],
-  bit_offset : Int,
+  bit_offset : Int32,
   path : String,
 ) -> Int64 raise {
   let len = octets.length()
@@ -96,7 +96,7 @@ pub fn decode_twos_complement(
 fn write_u64_octets(
   w : BitWriter,
   delta : UInt64,
-  octets : Int,
+  octets : Int32,
   path : String,
 ) -> Unit raise {
   for i = octets - 1; i >= 0; i = i - 1 {
@@ -107,7 +107,11 @@ fn write_u64_octets(
 
 ///|
 /// Read `octets` (1..8) big-endian unsigned bytes as `UInt64`.
-fn read_u64_octets(r : BitReader, octets : Int, path : String) -> UInt64 raise {
+fn read_u64_octets(
+  r : BitReader,
+  octets : Int32,
+  path : String,
+) -> UInt64 raise {
   if octets <= 0 || octets > 8 {
     raise make_error(
       Decode,
@@ -260,7 +264,7 @@ pub fn read_constrained_whole(
 /// Encode a non-fragmented unconstrained length determinant `n` (`0..16383`) per X.691 §11.9.3.5–7.
 pub fn write_length_determinant_small(
   w : BitWriter,
-  n : Int,
+  n : Int32,
   variant : PerVariant,
   path : String,
 ) -> Unit raise {
@@ -290,7 +294,7 @@ pub fn write_length_determinant_small(
 /// Encode a fragmentation chunk header (`m` in 1..4 for 16K..64K) per X.691 §11.9.3.8.
 pub fn write_fragment_header(
   w : BitWriter,
-  multiplier : Int,
+  multiplier : Int32,
   variant : PerVariant,
   path : String,
 ) -> Unit raise {
@@ -315,7 +319,7 @@ pub fn write_fragment_header(
 ///|
 /// Decoded single length determinant chunk: `(item_count, is_fragmented)`.
 pub struct LengthChunk {
-  count : Int
+  count : Int32
   fragmented : Bool
 }
 
@@ -336,11 +340,11 @@ pub fn read_length_determinant_chunk(
   let start_off = r.bit_offset()
   let first = r.read_bits_int(8, path~)
   if (first & 0x80) == 0 {
-    { count: first, fragmented: false }
+    { count: first, fragmented: false, }
   } else if (first & 0x40) == 0 {
     let second = r.read_bits_int(8, path~)
     let len = ((first & 0x3F) << 8) | second
-    { count: len, fragmented: false }
+    { count: len, fragmented: false, }
   } else {
     let m = first & 0x3F
     if m < 1 || m > 4 {
@@ -352,7 +356,7 @@ pub fn read_length_determinant_chunk(
         "invalid fragmented length multiplier \{m} (must be 1..4)",
       )
     }
-    { count: m * 16384, fragmented: true }
+    { count: m * 16384, fragmented: true, }
   }
 }
 
@@ -454,7 +458,7 @@ pub fn read_unconstrained_whole(
 /// Encode a normally-small non-negative whole number `n >= 0` per X.691 §11.6.
 pub fn write_normally_small_nonneg(
   w : BitWriter,
-  n : Int,
+  n : Int32,
   variant : PerVariant,
   path : String,
 ) -> Unit raise {
@@ -483,7 +487,7 @@ pub fn read_normally_small_nonneg(
   variant : PerVariant,
   strict_zero : Bool,
   path : String,
-) -> Int raise {
+) -> Int32 raise {
   let start_off = r.bit_offset()
   let is_large = r.read_bit(path~)
   if !is_large {
@@ -507,7 +511,7 @@ pub fn read_normally_small_nonneg(
 /// Encode a normally-small length `n >= 1` (used for SEQUENCE extension bitmaps) per X.691 §11.9.3.4.
 pub fn write_normally_small_length(
   w : BitWriter,
-  n : Int,
+  n : Int32,
   variant : PerVariant,
   path : String,
 ) -> Unit raise {
@@ -536,7 +540,7 @@ pub fn read_normally_small_length(
   variant : PerVariant,
   strict_zero : Bool,
   path : String,
-) -> Int raise {
+) -> Int32 raise {
   let start_off = r.bit_offset()
   let is_large = r.read_bit(path~)
   if !is_large {

@@ -31,7 +31,7 @@ pub fn SchemaDiffItem::new(
   path : String,
   detail : String,
 ) -> SchemaDiffItem {
-  { severity, path, detail }
+  { severity, path, detail, }
 }
 
 ///|
@@ -57,7 +57,7 @@ pub fn SchemaDiffReport::is_wire_compatible(self : SchemaDiffReport) -> Bool {
 
 ///|
 /// Count findings with `Breaking` severity.
-pub fn SchemaDiffReport::breaking_count(self : SchemaDiffReport) -> Int {
+pub fn SchemaDiffReport::breaking_count(self : SchemaDiffReport) -> Int32 {
   let mut c = 0
   for i = 0; i < self.items.length(); i = i + 1 {
     match self.items[i].severity {
@@ -71,7 +71,7 @@ pub fn SchemaDiffReport::breaking_count(self : SchemaDiffReport) -> Int {
 ///|
 /// Format a `SchemaDiffReport` as a human-readable text summary.
 pub fn SchemaDiffReport::to_display(self : SchemaDiffReport) -> String {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   let status = if self.is_wire_compatible() { "COMPATIBLE" } else { "BREAKING" }
   sb.write_string(
     "SchemaDiff (\{self.v1_module} -> \{self.v2_module}): \{status} (\{self.items.length()} item(s))\n",
@@ -113,7 +113,7 @@ pub fn diff_schemas(
         Some(_) => ()
       }
     }
-    Ok({ v1_module: v1.module_name, v2_module: v2.module_name, items })
+    Ok({ v1_module: v1.module_name, v2_module: v2.module_name, items, })
   } catch {
     e => Err(unwrap_per_error(e))
   }

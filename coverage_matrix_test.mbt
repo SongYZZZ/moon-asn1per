@@ -371,7 +371,7 @@ test "matrix: UPER and APER SEQUENCE OF variable size 0..300" {
 
 ///|
 test "matrix: UPER and APER SEQUENCE with 70 extensions (>64 normally-small length path)" {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   sb.write_string(
     "BigExt DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { a BOOLEAN, ...",
   )
@@ -389,7 +389,7 @@ test "matrix: UPER and APER SEQUENCE with 70 extensions (>64 normally-small leng
 
 ///|
 test "matrix: UPER and APER ENUMERATED with 70 extensions (>64 normally-small index path)" {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   sb.write_string(
     "BigEnum DEFINITIONS AUTOMATIC TAGS ::= BEGIN E ::= ENUMERATED { root0(0), ...",
   )
@@ -403,7 +403,7 @@ test "matrix: UPER and APER ENUMERATED with 70 extensions (>64 normally-small in
 
 ///|
 test "matrix: UPER and APER CHOICE with 70 extensions (>64 normally-small index path)" {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   sb.write_string(
     "BigChoice DEFINITIONS AUTOMATIC TAGS ::= BEGIN C ::= CHOICE { r BOOLEAN, ...",
   )

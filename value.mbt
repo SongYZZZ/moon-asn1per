@@ -8,7 +8,7 @@ pub struct NamedVal {
 ///|
 /// Create a `NamedVal`.
 pub fn NamedVal::new(name : String, val : PerValue) -> NamedVal {
-  { name, val }
+  { name, val, }
 }
 
 ///|
@@ -18,7 +18,7 @@ pub(all) enum PerValue {
   NullVal
   IntVal(Int64)
   EnumVal(String)
-  BitVal(Array[Byte], Int) // (MSB-first packed bytes, exact bit length)
+  BitVal(Array[Byte], Int32) // (MSB-first packed bytes, exact bit length)
   OctetVal(Array[Byte])
   StrVal(String)
   SeqVal(Array[NamedVal])
@@ -95,7 +95,7 @@ pub fn same_bytes(a : Array[Byte], b : Array[Byte]) -> Bool {
 }
 
 ///|
-fn same_bitstrings(a : Array[Byte], b : Array[Byte], bit_len : Int) -> Bool {
+fn same_bitstrings(a : Array[Byte], b : Array[Byte], bit_len : Int32) -> Bool {
   let full = bit_len / 8
   let rem = bit_len % 8
   let needed = (bit_len + 7) / 8
@@ -118,8 +118,8 @@ fn same_bitstrings(a : Array[Byte], b : Array[Byte], bit_len : Int) -> Bool {
 
 ///|
 /// Convert a packed MSB-first bitstring into an ASCII `'0'`/`'1'` string.
-pub fn bitstring_to_bin_string(data : Array[Byte], bit_len : Int) -> String {
-  let sb = StringBuilder::new()
+pub fn bitstring_to_bin_string(data : Array[Byte], bit_len : Int32) -> String {
+  let sb = StringBuilder()
   for i = 0; i < bit_len; i = i + 1 {
     let byte_idx = i / 8
     let shift = 7 - i % 8
@@ -137,8 +137,8 @@ pub fn bitstring_to_bin_string(data : Array[Byte], bit_len : Int) -> String {
 /// Parse an ASCII `'0'`/`'1'` bitstring into `(packed_bytes, bit_len)`.
 pub fn bin_string_to_bitstring(
   bits : String,
-  path? : String = "",
-) -> Result[(Array[Byte], Int), PerError] {
+  path~ : String = "",
+) -> Result[(Array[Byte], Int32), PerError] {
   Ok(bin_string_to_bitstring_inner(bits, path)) catch {
     e => Err(unwrap_per_error(e))
   }
@@ -148,7 +148,7 @@ pub fn bin_string_to_bitstring(
 fn bin_string_to_bitstring_inner(
   bits : String,
   path : String,
-) -> (Array[Byte], Int) raise {
+) -> (Array[Byte], Int32) raise {
   let bytes : Array[Byte] = []
   let mut bit_len = 0
   for ch in bits {
@@ -178,7 +178,7 @@ fn bin_string_to_bitstring_inner(
 ///|
 /// Serialize a `PerValue` into canonical JER-style JSON.
 pub fn value_to_json(val : PerValue) -> String {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   write_value_json(sb, val)
   sb.to_string()
 }
@@ -244,7 +244,7 @@ pub fn parse_json_value(json : String) -> Result[PerValue, PerError] {
     for ch in json {
       chars.push(ch)
     }
-    let p : JsonParser = { chars, pos: 0 }
+    let p : JsonParser = { chars, pos: 0, }
     p.skip_ws()
     let v = p.parse_val(0)
     p.skip_ws()
@@ -266,7 +266,7 @@ pub fn parse_json_value(json : String) -> Result[PerValue, PerError] {
 ///|
 priv struct JsonParser {
   chars : Array[Char]
-  mut pos : Int
+  mut pos : Int32
 }
 
 ///|
@@ -282,7 +282,7 @@ fn JsonParser::skip_ws(self : JsonParser) -> Unit {
 }
 
 ///|
-fn JsonParser::parse_val(self : JsonParser, depth : Int) -> PerValue raise {
+fn JsonParser::parse_val(self : JsonParser, depth : Int32) -> PerValue raise {
   if depth > 64 {
     raise make_error(
       Budget,
@@ -428,7 +428,7 @@ fn JsonParser::parse_int(self : JsonParser) -> Int64 raise {
 fn JsonParser::parse_string(self : JsonParser) -> String raise {
   let start = self.pos
   self.pos = self.pos + 1 // skip '"'
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   while self.pos < self.chars.length() {
     let ch = self.chars[self.pos]
     self.pos = self.pos + 1
@@ -521,7 +521,7 @@ fn JsonParser::parse_string(self : JsonParser) -> String raise {
 }
 
 ///|
-fn JsonParser::parse_array(self : JsonParser, depth : Int) -> PerValue raise {
+fn JsonParser::parse_array(self : JsonParser, depth : Int32) -> PerValue raise {
   self.pos = self.pos + 1 // '['
   let items : Array[PerValue] = []
   self.skip_ws()
@@ -561,7 +561,7 @@ fn JsonParser::parse_array(self : JsonParser, depth : Int) -> PerValue raise {
 }
 
 ///|
-fn JsonParser::parse_object(self : JsonParser, depth : Int) -> PerValue raise {
+fn JsonParser::parse_object(self : JsonParser, depth : Int32) -> PerValue raise {
   self.pos = self.pos + 1 // '{'
   let fields : Array[NamedVal] = []
   self.skip_ws()
@@ -647,7 +647,10 @@ fn find_named_val(fields : Array[NamedVal], name : String) -> PerValue? {
 
 ///|
 /// Coerce a `PerValue` (e.g. from JSON) into `(bytes, bit_len)` for a `BIT STRING` type.
-fn coerce_bitstring(val : PerValue, path : String) -> (Array[Byte], Int) raise {
+fn coerce_bitstring(
+  val : PerValue,
+  path : String,
+) -> (Array[Byte], Int32) raise {
   match val {
     BitVal(bytes, bit_len) => (bytes, bit_len)
     StrVal(s) => bin_string_to_bitstring_inner(s, path)
@@ -776,7 +779,7 @@ pub fn validate_value(
 
 ///|
 fn check_size_value(
-  len : Int,
+  len : Int32,
   sc : SizeConstraint,
   budget : CodecBudget,
   path : String,
@@ -821,7 +824,7 @@ fn validate_val_inner(
   ty : AsnType,
   val : PerValue,
   budget : CodecBudget,
-  depth : Int,
+  depth : Int32,
   path : String,
 ) -> Unit raise {
   if depth > budget.max_depth {

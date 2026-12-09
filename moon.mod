@@ -13,3 +13,5 @@ keywords = [ "asn1", "per", "uper", "aper", "x691", "codec", "v2x", "telecom" ]
 preferred_target = "wasm-gc"
 
 description = "Pure MoonBit ITU-T X.691 ASN.1 Packed Encoding Rules (UPER & APER) schema runtime, .asn subset parser, bit-level codec, bit-offset tracer, JSON bridge, and CLI"
+
+warnings = "-result_error_return-test_unqualified_package"

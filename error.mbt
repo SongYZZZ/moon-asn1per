@@ -82,7 +82,7 @@ pub fn PerErrorKind::to_string(self : PerErrorKind) -> String {
 /// Structured error payload raised internally and converted to `Result[T, PerError]`
 /// at every public API boundary.
 pub suberror PerError {
-  PerError(PerErrorStage, PerErrorKind, Int, String, String)
+  PerError(PerErrorStage, PerErrorKind, Int32, String, String)
 }
 
 ///|
@@ -103,7 +103,7 @@ pub fn PerError::kind(self : PerError) -> PerErrorKind {
 
 ///|
 /// Return the bit offset (or character offset for parser stages) where the error occurred.
-pub fn PerError::bit_offset(self : PerError) -> Int {
+pub fn PerError::bit_offset(self : PerError) -> Int32 {
   match self {
     PerError(_, _, bit_offset, _, _) => bit_offset
   }
@@ -145,7 +145,7 @@ pub fn PerError::to_display(self : PerError) -> String {
 fn make_error(
   stage : PerErrorStage,
   kind : PerErrorKind,
-  bit_offset : Int,
+  bit_offset : Int32,
   path : String,
   message : String,
 ) -> PerError {

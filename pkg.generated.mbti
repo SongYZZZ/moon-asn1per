@@ -2,11 +2,11 @@
 package "SongYZZZ/moon-asn1per"
 
 // Values
-pub fn base_alphabet_codes(StringKind) -> Array[Int]
+pub fn base_alphabet_codes(StringKind) -> Array[Int32]
 
-pub fn bin_string_to_bitstring(String, path? : String) -> Result[(Array[Byte], Int), PerError]
+pub fn bin_string_to_bitstring(String, path? : String) -> Result[(Array[Byte], Int32), PerError]
 
-pub fn bitstring_to_bin_string(Array[Byte], Int) -> String
+pub fn bitstring_to_bin_string(Array[Byte], Int32) -> String
 
 pub fn bytes_to_hex(Array[Byte]) -> String
 
@@ -20,7 +20,7 @@ pub fn decode_per_to_json(Schema, String, Array[Byte], PerVariant, CodecBudget) 
 
 pub fn decode_per_with_trace(Schema, String, Array[Byte], PerVariant, CodecBudget) -> Result[DecodeResult, PerError]
 
-pub fn decode_twos_complement(Array[Byte], Int, String) -> Int64 raise
+pub fn decode_twos_complement(Array[Byte], Int32, String) -> Int64 raise
 
 pub fn diff_schemas(Schema, Schema) -> Result[SchemaDiffReport, PerError]
 
@@ -32,7 +32,7 @@ pub fn encode_per_with_trace(Schema, String, PerValue, PerVariant, CodecBudget) 
 
 pub fn encode_twos_complement(Int64) -> Array[Byte]
 
-pub fn format_asn_type(AsnType, indent? : Int) -> String
+pub fn format_asn_type(AsnType, indent? : Int32) -> String
 
 pub fn format_schema(Schema) -> String
 
@@ -46,7 +46,7 @@ pub fn json_escape_string(String) -> String
 
 pub fn library_version() -> String
 
-pub fn min_unsigned_octets(UInt64) -> Int
+pub fn min_unsigned_octets(UInt64) -> Int32
 
 pub fn parse_asn1_module(String) -> Result[Schema, PerError]
 
@@ -64,9 +64,9 @@ pub fn read_fragmented_bytes(BitReader, PerVariant, CodecBudget, String) -> Arra
 
 pub fn read_length_determinant_chunk(BitReader, PerVariant, Bool, String) -> LengthChunk raise
 
-pub fn read_normally_small_length(BitReader, PerVariant, Bool, String) -> Int raise
+pub fn read_normally_small_length(BitReader, PerVariant, Bool, String) -> Int32 raise
 
-pub fn read_normally_small_nonneg(BitReader, PerVariant, Bool, String) -> Int raise
+pub fn read_normally_small_nonneg(BitReader, PerVariant, Bool, String) -> Int32 raise
 
 pub fn read_semi_constrained_whole(BitReader, Int64, PerVariant, Bool, String) -> Int64 raise
 
@@ -76,13 +76,13 @@ pub fn run_cli(Array[String]) -> String
 
 pub fn same_bytes(Array[Byte], Array[Byte]) -> Bool
 
-pub fn sorted_codes_contains(Array[Int], Int) -> Bool
+pub fn sorted_codes_contains(Array[Int32], Int32) -> Bool
 
-pub fn sorted_codes_index(Array[Int], Int) -> Int
+pub fn sorted_codes_index(Array[Int32], Int32) -> Int32
 
 pub fn strip_program_name(Array[String]) -> Array[String]
 
-pub fn u64_bit_length(UInt64) -> Int
+pub fn u64_bit_length(UInt64) -> Int32
 
 pub fn validate_schema(Schema) -> Result[Unit, PerError]
 
@@ -96,15 +96,15 @@ pub fn variant_uper() -> PerVariant
 
 pub fn write_constrained_whole(BitWriter, Int64, Int64, Int64, PerVariant, String) -> Unit raise
 
-pub fn write_fragment_header(BitWriter, Int, PerVariant, String) -> Unit raise
+pub fn write_fragment_header(BitWriter, Int32, PerVariant, String) -> Unit raise
 
 pub fn write_fragmented_bytes(BitWriter, Array[Byte], PerVariant, String) -> Unit raise
 
-pub fn write_length_determinant_small(BitWriter, Int, PerVariant, String) -> Unit raise
+pub fn write_length_determinant_small(BitWriter, Int32, PerVariant, String) -> Unit raise
 
-pub fn write_normally_small_length(BitWriter, Int, PerVariant, String) -> Unit raise
+pub fn write_normally_small_length(BitWriter, Int32, PerVariant, String) -> Unit raise
 
-pub fn write_normally_small_nonneg(BitWriter, Int, PerVariant, String) -> Unit raise
+pub fn write_normally_small_nonneg(BitWriter, Int32, PerVariant, String) -> Unit raise
 
 pub fn write_open_type_bytes(BitWriter, Array[Byte], PerVariant, String) -> Unit raise
 
@@ -114,9 +114,9 @@ pub fn write_unconstrained_whole(BitWriter, Int64, PerVariant, String) -> Unit r
 
 // Errors
 pub suberror PerError {
-  PerError(PerErrorStage, PerErrorKind, Int, String, String)
+  PerError(PerErrorStage, PerErrorKind, Int32, String, String)
 }
-pub fn PerError::bit_offset(Self) -> Int
+pub fn PerError::bit_offset(Self) -> Int32
 pub fn PerError::kind(Self) -> PerErrorKind
 pub fn PerError::message(Self) -> String
 pub fn PerError::path(Self) -> String
@@ -140,45 +140,45 @@ pub(all) enum AsnType {
 
 pub struct BitReader {
   bytes : Array[Byte]
-  total_bits : Int
-  mut pos : Int
+  total_bits : Int32
+  mut pos : Int32
 }
-pub fn BitReader::align_to_octet(Self, Bool, path? : String) -> Int raise
-pub fn BitReader::bit_offset(Self) -> Int
+pub fn BitReader::align_to_octet(Self, Bool, path? : String) -> Int32 raise
+pub fn BitReader::bit_offset(Self) -> Int32
 pub fn BitReader::new(Array[Byte], CodecBudget) -> Self raise
 pub fn BitReader::read_bit(Self, path? : String) -> Bool raise
-pub fn BitReader::read_bit_bytes(Self, Int, path? : String) -> Array[Byte] raise
-pub fn BitReader::read_bits_int(Self, Int, path? : String) -> Int raise
-pub fn BitReader::read_bits_u64(Self, Int, path? : String) -> UInt64 raise
+pub fn BitReader::read_bit_bytes(Self, Int32, path? : String) -> Array[Byte] raise
+pub fn BitReader::read_bits_int(Self, Int32, path? : String) -> Int32 raise
+pub fn BitReader::read_bits_u64(Self, Int32, path? : String) -> UInt64 raise
 pub fn BitReader::read_byte(Self, path? : String) -> Byte raise
-pub fn BitReader::read_bytes(Self, Int, path? : String) -> Array[Byte] raise
-pub fn BitReader::remaining_bits(Self) -> Int
+pub fn BitReader::read_bytes(Self, Int32, path? : String) -> Array[Byte] raise
+pub fn BitReader::remaining_bits(Self) -> Int32
 pub fn BitReader::verify_trailing_bits(Self, Bool, path? : String) -> Unit raise
 
 pub struct BitTraceEntry {
   path : String
-  start_bit : Int
-  bit_len : Int
+  start_bit : Int32
+  bit_len : Int32
   rule : String
   summary : String
 }
-pub fn BitTraceEntry::new(String, Int, Int, String, String) -> Self
+pub fn BitTraceEntry::new(String, Int32, Int32, String, String) -> Self
 
 pub struct BitWriter {
   bytes : Array[Byte]
-  mut bit_len : Int
-  max_bits : Int
+  mut bit_len : Int32
+  max_bits : Int32
 }
-pub fn BitWriter::align_to_octet(Self, path? : String) -> Int raise
-pub fn BitWriter::bit_in_octet(Self) -> Int
-pub fn BitWriter::bit_length(Self) -> Int
+pub fn BitWriter::align_to_octet(Self, path? : String) -> Int32 raise
+pub fn BitWriter::bit_in_octet(Self) -> Int32
+pub fn BitWriter::bit_length(Self) -> Int32
 pub fn BitWriter::new(CodecBudget) -> Self
 pub fn BitWriter::to_bytes(Self) -> Array[Byte]
 pub fn BitWriter::to_raw_bytes(Self) -> Array[Byte]
 pub fn BitWriter::write_bit(Self, Bool, path? : String) -> Unit raise
-pub fn BitWriter::write_bit_bytes(Self, Array[Byte], Int, path? : String) -> Unit raise
-pub fn BitWriter::write_bits_int(Self, Int, Int, path? : String) -> Unit raise
-pub fn BitWriter::write_bits_u64(Self, UInt64, Int, path? : String) -> Unit raise
+pub fn BitWriter::write_bit_bytes(Self, Array[Byte], Int32, path? : String) -> Unit raise
+pub fn BitWriter::write_bits_int(Self, Int32, Int32, path? : String) -> Unit raise
+pub fn BitWriter::write_bits_u64(Self, UInt64, Int32, path? : String) -> Unit raise
 pub fn BitWriter::write_byte(Self, Byte, path? : String) -> Unit raise
 pub fn BitWriter::write_bytes(Self, Array[Byte], path? : String) -> Unit raise
 
@@ -189,20 +189,20 @@ pub struct ChoiceAlt {
 pub fn ChoiceAlt::new(String, AsnType) -> Self
 
 pub struct CodecBudget {
-  max_bits : Int
-  max_depth : Int
-  max_items : Int
-  max_fragments : Int
-  max_string_len : Int
+  max_bits : Int32
+  max_depth : Int32
+  max_items : Int32
+  max_fragments : Int32
+  max_string_len : Int32
   strict_trailing_zero_bits : Bool
 }
 pub fn CodecBudget::default() -> Self
-pub fn CodecBudget::new(Int, Int, Int, Int, Int, Bool) -> Self
-pub fn CodecBudget::with_max_bits(Self, Int) -> Self
-pub fn CodecBudget::with_max_depth(Self, Int) -> Self
-pub fn CodecBudget::with_max_fragments(Self, Int) -> Self
-pub fn CodecBudget::with_max_items(Self, Int) -> Self
-pub fn CodecBudget::with_max_string_len(Self, Int) -> Self
+pub fn CodecBudget::new(Int32, Int32, Int32, Int32, Int32, Bool) -> Self
+pub fn CodecBudget::with_max_bits(Self, Int32) -> Self
+pub fn CodecBudget::with_max_depth(Self, Int32) -> Self
+pub fn CodecBudget::with_max_fragments(Self, Int32) -> Self
+pub fn CodecBudget::with_max_items(Self, Int32) -> Self
+pub fn CodecBudget::with_max_string_len(Self, Int32) -> Self
 pub fn CodecBudget::with_strict_trailing_zero_bits(Self, Bool) -> Self
 
 pub(all) enum CompatSeverity {
@@ -214,7 +214,7 @@ pub fn CompatSeverity::to_string(Self) -> String
 
 pub struct DecodeResult {
   value : PerValue
-  total_bits : Int
+  total_bits : Int32
   trace : Array[BitTraceEntry]
 }
 
@@ -227,16 +227,16 @@ pub(all) enum DefaultVal {
 }
 
 pub struct EffectiveAlphabet {
-  codes : Array[Int]
-  bits_uper : Int
-  bits_aper : Int
+  codes : Array[Int32]
+  bits_uper : Int32
+  bits_aper : Int32
   use_raw_code_uper : Bool
   use_raw_code_aper : Bool
 }
 
 pub struct EncodeResult {
   bytes : Array[Byte]
-  total_bits : Int
+  total_bits : Int32
   trace : Array[BitTraceEntry]
 }
 
@@ -253,7 +253,7 @@ pub(all) enum IntConstraint {
 }
 
 pub struct LengthChunk {
-  count : Int
+  count : Int32
   fragmented : Bool
 }
 
@@ -304,7 +304,7 @@ pub(all) enum PerValue {
   NullVal
   IntVal(Int64)
   EnumVal(String)
-  BitVal(Array[Byte], Int)
+  BitVal(Array[Byte], Int32)
   OctetVal(Array[Byte])
   StrVal(String)
   SeqVal(Array[NamedVal])
@@ -325,7 +325,7 @@ pub struct Schema {
 }
 pub fn Schema::find_type(Self, String) -> AsnType?
 pub fn Schema::new(String, Array[TypeDef], automatic_tags? : Bool) -> Self
-pub fn Schema::type_count(Self) -> Int
+pub fn Schema::type_count(Self) -> Int32
 pub fn Schema::type_names(Self) -> Array[String]
 
 pub struct SchemaDiffItem {
@@ -340,7 +340,7 @@ pub struct SchemaDiffReport {
   v2_module : String
   items : Array[SchemaDiffItem]
 }
-pub fn SchemaDiffReport::breaking_count(Self) -> Int
+pub fn SchemaDiffReport::breaking_count(Self) -> Int32
 pub fn SchemaDiffReport::is_wire_compatible(Self) -> Bool
 pub fn SchemaDiffReport::to_display(Self) -> String
 
@@ -362,8 +362,8 @@ pub fn SeqField::with_default(String, AsnType, DefaultVal) -> Self
 
 pub(all) enum SizeConstraint {
   Unbounded
-  Bounded(Int, Int, Bool)
-  SemiConstrained(Int, Bool)
+  Bounded(Int32, Int32, Bool)
+  SemiConstrained(Int32, Bool)
 }
 
 pub(all) enum StringKind {

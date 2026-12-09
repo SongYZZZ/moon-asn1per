@@ -100,7 +100,7 @@ fn validate_type(
   schema : Schema,
   ty : AsnType,
   path : String,
-  depth : Int,
+  depth : Int32,
 ) -> Unit raise {
   if depth > 64 {
     raise make_error(
@@ -425,7 +425,7 @@ fn format_default_val(dv : DefaultVal) -> String {
 
 ///|
 /// Render an `AsnType` into canonical ASN.1 syntax.
-pub fn format_asn_type(ty : AsnType, indent? : Int = 0) -> String {
+pub fn format_asn_type(ty : AsnType, indent~ : Int32 = 0) -> String {
   let pad = repeat_spaces(indent)
   let inner_pad = repeat_spaces(indent + 2)
   match ty {
@@ -448,7 +448,7 @@ pub fn format_asn_type(ty : AsnType, indent? : Int = 0) -> String {
           }
       }
     Enumerated(root, ext, exts) => {
-      let sb = StringBuilder::new()
+      let sb = StringBuilder()
       sb.write_string("ENUMERATED { ")
       for i = 0; i < root.length(); i = i + 1 {
         if i > 0 {
@@ -470,7 +470,7 @@ pub fn format_asn_type(ty : AsnType, indent? : Int = 0) -> String {
     BitString(sc) => "BIT STRING\{format_size_constraint(sc)}"
     OctetString(sc) => "OCTET STRING\{format_size_constraint(sc)}"
     RestrictedString(kind, sc, permitted) => {
-      let sb = StringBuilder::new()
+      let sb = StringBuilder()
       sb.write_string(kind.to_string())
       match permitted {
         Some(alpha) => sb.write_string(" (FROM (\"\{alpha}\"))")
@@ -480,7 +480,7 @@ pub fn format_asn_type(ty : AsnType, indent? : Int = 0) -> String {
       sb.to_string()
     }
     Sequence(root, ext, exts) => {
-      let sb = StringBuilder::new()
+      let sb = StringBuilder()
       sb.write_string("SEQUENCE {\n")
       let parts : Array[String] = []
       for i = 0; i < root.length(); i = i + 1 {
@@ -492,7 +492,7 @@ pub fn format_asn_type(ty : AsnType, indent? : Int = 0) -> String {
           match exts[i] {
             Single(f) => parts.push(format_seq_field(f, indent + 2))
             Group(group) => {
-              let gsb = StringBuilder::new()
+              let gsb = StringBuilder()
               gsb.write_string("\{inner_pad}[[\n")
               for j = 0; j < group.length(); j = j + 1 {
                 gsb.write_string(format_seq_field(group[j], indent + 4))
@@ -525,7 +525,7 @@ pub fn format_asn_type(ty : AsnType, indent? : Int = 0) -> String {
       }
     }
     Choice(root, ext, exts) => {
-      let sb = StringBuilder::new()
+      let sb = StringBuilder()
       sb.write_string("CHOICE {\n")
       let parts : Array[String] = []
       for i = 0; i < root.length(); i = i + 1 {
@@ -556,7 +556,7 @@ pub fn format_asn_type(ty : AsnType, indent? : Int = 0) -> String {
 }
 
 ///|
-fn format_seq_field(f : SeqField, indent : Int) -> String {
+fn format_seq_field(f : SeqField, indent : Int32) -> String {
   let pad = repeat_spaces(indent)
   let ts = format_asn_type(f.field_type, indent~)
   let suffix = if f.optional {
@@ -571,8 +571,8 @@ fn format_seq_field(f : SeqField, indent : Int) -> String {
 }
 
 ///|
-fn repeat_spaces(n : Int) -> String {
-  let sb = StringBuilder::new()
+fn repeat_spaces(n : Int32) -> String {
+  let sb = StringBuilder()
   for _i = 0; _i < n; _i = _i + 1 {
     sb.write_char(' ')
   }
@@ -582,7 +582,7 @@ fn repeat_spaces(n : Int) -> String {
 ///|
 /// Render an entire `Schema` into canonical ASN.1 module text.
 pub fn format_schema(schema : Schema) -> String {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   let tags = if schema.automatic_tags { " AUTOMATIC TAGS" } else { "" }
   sb.write_string("\{schema.module_name} DEFINITIONS\{tags} ::= BEGIN\n\n")
   for i = 0; i < schema.types.length(); i = i + 1 {
@@ -597,7 +597,7 @@ pub fn format_schema(schema : Schema) -> String {
 ///|
 /// Format bit-offset trace entries as a human-readable ASCII table.
 pub fn format_trace_table(entries : Array[BitTraceEntry]) -> String {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   sb.write_string(
     "BIT_RANGE     | BITS | RULE                 | PATH | SUMMARY\n",
   )
@@ -618,11 +618,11 @@ pub fn format_trace_table(entries : Array[BitTraceEntry]) -> String {
 }
 
 ///|
-fn pad_right(s : String, width : Int) -> String {
+fn pad_right(s : String, width : Int32) -> String {
   if s.length() >= width {
     return s
   }
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   sb.write_string(s)
   for _i = s.length(); _i < width; _i = _i + 1 {
     sb.write_char(' ')
@@ -633,7 +633,7 @@ fn pad_right(s : String, width : Int) -> String {
 ///|
 /// Format bit-offset trace entries as a JSON array string.
 pub fn format_trace_json(entries : Array[BitTraceEntry]) -> String {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   sb.write_char('[')
   for i = 0; i < entries.length(); i = i + 1 {
     if i > 0 {
@@ -657,7 +657,7 @@ pub fn format_trace_json(entries : Array[BitTraceEntry]) -> String {
 ///|
 /// Escape a string as a JSON string literal with surrounding double quotes.
 pub fn json_escape_string(s : String) -> String {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   sb.write_char('"')
   for ch in s {
     let code = ch.to_int()
