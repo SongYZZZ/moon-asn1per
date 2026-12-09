@@ -31,13 +31,12 @@ Built-in CLI benchmark (`cmd/main -- bench 5000`):
 
 ## Reproducing Locally
 
-```powershell
-$env:MOON_HOME = "D:\Moonbit"
-D:\Moonbit\bin\moon.exe build --target native --release cmd/main
-D:\Moonbit\bin\moon.exe build --target js --release cmd/main
-D:\Moonbit\bin\moon.exe build --target wasm-gc --release cmd/main
+```bash
+moon build --target native --release cmd/main
+moon build --target js --release cmd/main
+moon build --target wasm-gc --release cmd/main
 
-_build\native\release\build\cmd\main\main.exe bench 5000
-node _build\js\release\build\cmd\main\main.js bench 5000
-D:\Moonbit\bin\moon.exe run --target wasm-gc --release cmd/main -- bench 5000
+_build/native/release/build/cmd/main/main bench 5000
+node _build/js/release/build/cmd/main/main.js bench 5000
+moon run --target wasm-gc --release cmd/main -- bench 5000
 ```
