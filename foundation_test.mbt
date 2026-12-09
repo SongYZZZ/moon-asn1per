@@ -1,6 +1,6 @@
 ///|
-test "library_version reports 0.1.0 at M0" {
-  inspect(library_version(), content="0.1.0")
+test "library_version reports 0.2.0" {
+  inspect(library_version(), content="0.2.0")
 }
 
 ///|
