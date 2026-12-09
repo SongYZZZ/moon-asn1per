@@ -73,3 +73,43 @@ jobs:
 
       - name: Run 80-case UPER & APER differential oracle
         run: python3 scripts/diff_asn1tools.py
+
+  registry-install:
+    name: Clean mooncakes.io Install (moon add SongYZZZ/moon-asn1per@0.2.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hustcer/setup-moonbit@v1.22
+
+      - name: Install from mooncakes.io and run public API on native, js, and wasm-gc
+        run: |
+          mkdir -p /tmp/asn1per-consumer && cd /tmp/asn1per-consumer
+          moon update
+          moon new consumer
+          cd consumer
+          moon add SongYZZZ/moon-asn1per@0.2.0
+          cat > cmd/main/moon.pkg <<'EOF'
+          import {
+            "SongYZZZ/moon-asn1per" @per,
+          }
+          pkgtype(kind: "executable")
+          EOF
+          cat > cmd/main/main.mbt <<'EOF'
+          fn main {
+            let asn =
+              #|Demo DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+              #|  Ping ::= SEQUENCE { seq INTEGER (0..1023), ok BOOLEAN }
+              #|END
+            let schema = match @per.parse_asn1_module(asn) {
+              Ok(s) => s
+              Err(e) => abort(e.to_display())
+            }
+            let enc = match @per.encode_json_per(schema, "Ping", "{\"seq\":512,\"ok\":true}", @per.variant_uper(), @per.CodecBudget::default()) {
+              Ok(r) => r
+              Err(e) => abort(e.to_display())
+            }
+            println("moon-asn1per@" + @per.library_version() + " hex=" + @per.bytes_to_hex(enc.bytes))
+          }
+          EOF
+          moon run --target native cmd/main
+          moon run --target js cmd/main
+          moon run --target wasm-gc cmd/main
