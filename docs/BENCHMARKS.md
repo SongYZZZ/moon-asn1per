@@ -1,6 +1,6 @@
 # Benchmarks (`docs/BENCHMARKS.md`)
 
-All measurements below were collected locally from real release builds of `SongYZZZ/moon-asn1per` (`v0.2.0`) on Windows using `moonc v0.10.9+6e6c44045`. No synthetic estimates or extrapolated figures are included.
+All measurements below were collected locally from real release builds of `SongYZZZ/moon-asn1per` (`v0.3.0`) on Windows using `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d`. No synthetic estimates or extrapolated figures are included.
 
 ## Workload
 
@@ -14,27 +14,27 @@ Built-in CLI benchmark (`cmd/main -- bench 5000`):
 - **Total operations per run**: `5,000 × 4 = 20,000` codec operations (`120,000` UPER wire bytes + `150,000` APER wire bytes, i.e., `24` bytes/frame UPER vs `30` bytes/frame APER).
 - **Methodology**: 1 warmup run followed by 3 timed wall-clock runs; median reported below.
 
-## Measured Results (`v0.2.0`, `--release`)
+## Measured Results (`v0.3.0`, `--release`, `moonc v1.0.0-rc2+ca74ebe6d`)
 
 | Target | Invocation | Run 1 (ms) | Run 2 (ms) | Run 3 (ms) | Median (ms) | Throughput (ops/s) | Avg Latency (μs/op) |
-|--------|------------|------------|------------|------------|-------------|--------------------|---------------------|
-| `wasm-gc` | `moon.exe run --target wasm-gc --release cmd/main -- bench 5000` | 328.66 | 328.37 | 302.56 | **328.37** | **60,907** | 16.42 |
-| `js` | `node _build/js/release/build/cmd/main/main.js bench 5000` | 351.13 | 367.88 | 393.24 | **367.88** | **54,366** | 18.39 |
-| `native` | `_build/native/release/build/cmd/main/main.exe bench 5000` | 444.42 | 451.73 | 401.27 | **444.42** | **45,002** | 22.22 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `native` | `_build/native/release/build/cmd/main/main.exe bench 5000` | 370.44 | 384.48 | 355.11 | **370.44** | **53,990** | 18.52 |
+| `wasm-gc` | `moon run --target wasm-gc --release cmd/main -- bench 5000` | 380.31 | 345.08 | 383.73 | **380.31** | **52,589** | 19.02 |
+| `js` | `node _build/js/release/build/cmd/main/main.js bench 5000` | 482.99 | 432.88 | 436.21 | **436.21** | **45,849** | 21.81 |
 
 ## Wire-Size Compression Comparison (Measured on `v2x_cam` Example)
 
 | Representation | Wire Size | Ratio vs JSON |
-|----------------|-----------|---------------|
+| --- | --- | --- |
 | Canonical JSON (`CamMessage`) | 251 bytes | 100.0% |
 | `moon-asn1per` UPER (`CamMessage`) | 23 bytes (180 payload bits) | **9.2%** (~90.8% smaller) |
 
 ## Reproducing Locally
 
 ```bash
-moon build --target native --release cmd/main
-moon build --target js --release cmd/main
-moon build --target wasm-gc --release cmd/main
+moon build --target native --release
+moon build --target js --release
+moon build --target wasm-gc --release
 
 _build/native/release/build/cmd/main/main bench 5000
 node _build/js/release/build/cmd/main/main.js bench 5000

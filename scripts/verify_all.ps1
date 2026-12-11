@@ -52,6 +52,7 @@ function Invoke-Step {
     }
 }
 
+Invoke-Step "LICENSE official Apache-2.0 SHA-256 check" "python" @("-c", "import hashlib,pathlib,sys; h=hashlib.sha256(pathlib.Path('LICENSE').read_bytes()).hexdigest(); print('LICENSE SHA-256:', h); sys.exit(0 if h=='cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30' and pathlib.Path('NOTICE').is_file() else 1)")
 Invoke-Step "moon fmt --check" $Moon @("fmt", "--check")
 Invoke-Step "moon check --target native --deny-warn" $Moon @("check", "--target", "native", "--deny-warn")
 Invoke-Step "moon check --target js --deny-warn" $Moon @("check", "--target", "js", "--deny-warn")
