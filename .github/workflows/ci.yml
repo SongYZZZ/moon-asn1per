@@ -40,8 +40,11 @@ jobs:
           moon test --target js --deny-warn
           moon test --target wasm-gc --deny-warn
 
-      - name: Release builds across native, js, and wasm-gc + interface snapshot
+      - name: Debug & Release builds across native, js, and wasm-gc + interface snapshot
         run: |
+          moon build --target native
+          moon build --target js
+          moon build --target wasm-gc
           moon build --target native --release
           moon build --target js --release
           moon build --target wasm-gc --release
@@ -86,6 +89,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify verbatim Apache-2.0 LICENSE SHA-256 and NOTICE
+        run: |
+          echo "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  LICENSE" | sha256sum -c -
+          test -s NOTICE
+
       - uses: hustcer/setup-moonbit@v1.22
 
       - uses: actions/setup-python@v5
@@ -111,6 +119,7 @@ jobs:
           moon new consumer
           cd consumer
           moon add SongYZZZ/moon-asn1per@0.3.0
+          echo "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  .mooncakes/SongYZZZ/moon-asn1per/LICENSE" | sha256sum -c -
           cat > cmd/main/moon.pkg <<'EOF'
           import {
             "SongYZZZ/moon-asn1per" @per,

@@ -33,29 +33,23 @@ def find_moon_binary() -> str:
     env_bin = os.environ.get("MOON_BIN")
     if env_bin and Path(env_bin).is_file():
         return env_bin
+    exe = "moon.exe" if platform.system() == "Windows" else "moon"
     env_home = os.environ.get("MOON_HOME")
     if env_home:
-        exe = "moon.exe" if platform.system() == "Windows" else "moon"
         cand = Path(env_home) / "bin" / exe
         if cand.is_file():
             return str(cand)
-    if platform.system() == "Windows":
-        known = Path(r"D:\Moonbit\bin\moon.exe")
-        if known.is_file():
-            return str(known)
-        found = shutil.which("moon.exe")
-        if found:
-            return found
-    found = shutil.which("moon")
+    found = shutil.which(exe) or shutil.which("moon")
     if found:
         return found
-    raise RuntimeError("Could not locate moon / moon.exe binary")
+    default_cand = Path.home() / ".moon" / "bin" / exe
+    if default_cand.is_file():
+        return str(default_cand)
+    raise RuntimeError("Could not locate moon / moon.exe binary (set MOON_BIN or MOON_HOME, or add moon to PATH)")
 
 
 def build_native_cli(moon_bin: str) -> list[str]:
     env = os.environ.copy()
-    if platform.system() == "Windows" and Path(r"D:\Moonbit").is_dir():
-        env.setdefault("MOON_HOME", r"D:\Moonbit")
     res = subprocess.run(
         [moon_bin, "build", "--target", "native", "--release", "cmd/main"],
         cwd=str(ROOT),
@@ -74,8 +68,6 @@ def build_native_cli(moon_bin: str) -> list[str]:
 
 def run_moon_cli(cli_cmd: list[str], args: list[str]) -> dict[str, Any]:
     env = os.environ.copy()
-    if platform.system() == "Windows" and Path(r"D:\Moonbit").is_dir():
-        env.setdefault("MOON_HOME", r"D:\Moonbit")
     res = subprocess.run(
         cli_cmd + args,
         cwd=str(ROOT),

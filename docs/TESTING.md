@@ -1,6 +1,6 @@
 # Testing & Differential Verification (`docs/TESTING.md`)
 
-## Test Architecture (`247` Tests Across `19` Files)
+## Test Architecture (`248` Tests Across `19` Files)
 
 All `*_test.mbt` files execute as blackbox tests against the public API of `SongYZZZ/moon-asn1per` (`v0.3.0`) on all three MoonBit targets (`native`, `js`, `wasm-gc`) under `--deny-warn` (`moonc v1.0.0-rc2+ca74ebe6d`):
 
@@ -21,11 +21,11 @@ All `*_test.mbt` files execute as blackbox tests against the public API of `Song
 | `coverage_matrix_test.mbt` | API boundaries, APER alignment thresholds, >64 extensions, and CLI arity checks | 47 |
 | `real_oid_test.mbt` | X.691 §15 `REAL` (binary base 2/8/16, scale factor `F`, NR1/NR2/NR3 decimal, `+0.0`/`-0.0`/`±INF`/`NaN`) & §24–§26 `OID` / `RELATIVE-OID` / `OID-IRI` / `RELATIVE-OID-IRI` | 25 |
 | `set_strings_ioc_test.mbt` | `SET` canonical tag sorting, `SET OF` Canonical-PER sorting, named-bit `BIT STRING`, `CONTAINING`, `BMPString`/`UniversalString`/general strings, §27/§31 times, §28–§29 associated types, parameterized types & `CLASS` IOC | 21 |
-| `redteam_boundary_test.mbt` | Dedicated red-team boundary conditions: `[lb, ub]` endpoints & `lb-1`/`ub+1`, `127/128/16383/16384/16385/32768/49152/65535/65536` lengths, empty/single containers, `Int64` extremes, `REAL` specials, `OID` first-arc bounds, truncations & non-zero pad bits | 11 |
+| `redteam_boundary_test.mbt` | Dedicated red-team boundary conditions: `[lb, ub]` endpoints & `lb-1`/`ub+1`, `127/128/16383/16384/16385/32768/49152/65535/65536` lengths, empty/single containers, `Int64` extremes, `REAL` specials & §15.1 vs §15.2 canonical checks, `OID` first-arc bounds, truncations & non-zero pad bits | 12 |
 | `property_test.mbt` | 6 fixed-seed Park–Miller PRNG suites (**1,200** randomized round-trip & v2→v1 trials) | 6 |
 | `adversarial_test.mbt` | 24 malformed-input & bomb suites (**300** fuzz buffers, full byte-truncation & bit-flip sweeps) | 24 |
 | `test_support_test.mbt` | Shared deterministic PRNG and assertion helpers | 0 |
-| **Total** | **Passing across `native`, `js`, and `wasm-gc` (`--deny-warn`)** | **247** |
+| **Total** | **Passing across `native`, `js`, and `wasm-gc` (`--deny-warn`)** | **248** |
 
 ## External Differential Oracle (`scripts/diff_asn1tools.py`)
 

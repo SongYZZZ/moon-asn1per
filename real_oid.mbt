@@ -296,6 +296,15 @@ pub fn decode_real_octets(
           "unsupported REAL exponent byte length \{el}",
         )
       }
+      if canonical && el <= 3 {
+        raise make_error(
+          Decode,
+          InvalidConstraint,
+          bit_offset,
+          path,
+          "non-canonical multi-octet REAL exponent format for length \{el} in CANONICAL-PER",
+        )
+      }
       el
     }
     let m_start = exp_start + exp_len

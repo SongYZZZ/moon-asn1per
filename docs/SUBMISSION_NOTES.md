@@ -11,8 +11,8 @@ This document summarizes verified, factual project metrics for `SongYZZZ/moon-as
 | Standard Target | ITU-T Recommendation X.691 (02/2021) \| ISO/IEC 8825-2:2021 — all built-in data types (§10–§31) across `BASIC-PER` / `CANONICAL-PER` × `UNALIGNED` / `ALIGNED` (see `docs/CONFORMANCE.md`) |
 | Dependencies | Zero external dependencies (`moonbitlang/core` only, zero C FFI) |
 | Toolchain | `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d` (`native`, `js`, `wasm-gc`) |
-| Effective MoonBit LOC | `18,446` non-empty, non-comment lines (`49` `.mbt` files: `12,366` core, `5,345` tests, `20` CLI, `715` examples) |
-| Named MoonBit Tests | `247/247` passing on `native`, `js`, and `wasm-gc` (`--deny-warn`) |
+| Effective MoonBit LOC | `18,485` non-empty, non-comment lines (`49` `.mbt` files: `12,375` core, `5,375` tests, `20` CLI, `715` examples) |
+| Named MoonBit Tests | `248/248` passing on `native`, `js`, and `wasm-gc` (`--deny-warn`) |
 | Red-Team Boundary Suite | Closed-interval `[lb, ub]` & `lb-1`/`ub+1`, `127..65536` fragmentation thresholds, `Int64` extremes, `REAL` specials, `OID` arc bounds, truncations & non-zero pad bits (`redteam_boundary_test.mbt`) |
 | Deterministic Property Tests | `1,200` randomized round-trip & v2→v1 compatibility iterations (fixed-seed Park–Miller PRNG) |
 | Adversarial Fuzz & Mutation Tests | `300` fuzz buffers + byte-truncation & single-bit-flip sweeps + resource budget bombs (0 panics) |

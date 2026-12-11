@@ -6,7 +6,7 @@ Pure MoonBit **ITU-T X.691 (02/2021) | ISO/IEC 8825-2 ASN.1 Packed Encoding Rule
 
 - **Standard Target & Conformance**: Targets all built-in ASN.1 data types and `BASIC-PER` / `CANONICAL-PER` (`UPER`, `APER`, `CUPER`, `CAPER`) encoding rules specified in **ITU-T Recommendation X.691 (02/2021) | ISO/IEC 8825-2**, without excluding required X.691 types; any deviation from X.691 is treated as a defect. Clause-by-clause implementation and verification status is documented in [docs/CONFORMANCE.md](./docs/CONFORMANCE.md), and end-to-end requirement verification is tracked in [docs/REQUIREMENTS_TRACEABILITY.md](./docs/REQUIREMENTS_TRACEABILITY.md).
 - **Zero external third-party dependencies** (only `moonbitlang/core` built-in packages, zero C FFI).
-- **Verified across all 3 MoonBit targets**: `native`, `js`, and `wasm-gc` (`247/247` tests passing and `--release` builds succeeding on all 3 targets with `--deny-warn` under `moonc v1.0.0-rc2+ca74ebe6d`).
+- **Verified across all 3 MoonBit targets**: `native`, `js`, and `wasm-gc` (`248/248` tests passing and Debug & `--release` builds succeeding on all 3 targets with `--deny-warn` under `moonc v1.0.0-rc2+ca74ebe6d`).
 - **Externally cross-checked**: `128/128` (`100.0%`) differential pass against Python `asn1tools 0.169.0` across `64` UPER + `64` APER cases (covering `REAL`, `OBJECT IDENTIFIER`, `SET` automatic/explicit tags, `SET OF`, `BMPString`, `UniversalString`, `GeneralizedTime`, `UTCTime`, `DATE`/`TIME-OF-DAY`/`DATE-TIME`, named-bit `BIT STRING`, parameterized types, 16K/32K fragmentation, `FROM(...)` alphabets, `[[ ... ]]` extension groups, V2X CAM, 5G NR RRC, S1AP, and Aviation CPDLC).
 
 ## Installation
@@ -98,6 +98,16 @@ moon run --target native cmd/main -- decode --variant cuper "M DEFINITIONS AUTOM
 moon run --target native cmd/main -- trace --variant cuper --format table "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN P ::= SEQUENCE { id INTEGER (0..15), ok BOOLEAN } END" P '{"id":10,"ok":true}'
 ```
 
+### Windows PowerShell 5.1
+
+In Windows PowerShell 5.1, escape inner double quotes as `\"` when passing inline JSON to native executables:
+
+```powershell
+moon build --target native --release
+.\_build\native\release\build\cmd\main\main.exe version
+.\_build\native\release\build\cmd\main\main.exe encode --variant cuper "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN P ::= SEQUENCE { id INTEGER (0..15), r REAL, oid OBJECT IDENTIFIER } END" P '{\"id\":10,\"r\":1.5,\"oid\":\"1.2.840.113549\"}'
+```
+
 ## Runnable Examples (12)
 
 Run any example with `moon run examples/<name>`:
@@ -118,13 +128,25 @@ Run any example with `moon run examples/<name>`:
 ## Verification Summary (Measured on `v0.3.0`)
 
 - **Toolchain**: `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d` (`native`, `js`, `wasm-gc`).
-- **Effective MoonBit LOC**: `18,446` non-empty, non-comment lines across `49` `.mbt` files (`12,366` core, `5,345` tests, `20` CLI entrypoints, `715` examples).
-- **Unit, Red-Team Boundary, Property & Adversarial Tests**: `247/247` passing on `native`, `js`, and `wasm-gc` (`--deny-warn`), including closed-interval `[lb, ub]` / `lb-1` / `ub+1` and 16K–64K fragmentation boundary suites, `1,200` fixed-seed randomized property iterations, and `300` fuzz buffers + full truncation/bit-flip sweeps.
+- **Effective MoonBit LOC**: `18,485` non-empty, non-comment lines across `49` `.mbt` files (`12,375` core, `5,375` tests, `20` CLI entrypoints, `715` examples).
+- **Unit, Red-Team Boundary, Property & Adversarial Tests**: `248/248` passing on `native`, `js`, and `wasm-gc` (`--deny-warn`), including closed-interval `[lb, ub]` / `lb-1` / `ub+1`, `BASIC-PER` vs `CANONICAL-PER` `REAL` canonical checks, and 16K–64K fragmentation boundary suites, `1,200` fixed-seed randomized property iterations, and `300` fuzz buffers + full truncation/bit-flip sweeps.
 - **External Differential Oracle (`scripts/diff_asn1tools.py`)**: `128/128` (`100.0%`) pass vs `asn1tools 0.169.0` (`64` UPER + `64` APER). See [docs/interop-results.json](./docs/interop-results.json).
 - **Release Throughput (`bench 5000`, 20,000 V2X CAM-lite ops)**: `53,990 ops/s` (`native`), `52,589 ops/s` (`wasm-gc`), `45,849 ops/s` (`js`). See [docs/BENCHMARKS.md](./docs/BENCHMARKS.md).
 
+## Comparison with Mature External Implementations
+
+| Dimension | `SongYZZZ/moon-asn1per` (MoonBit) | `eerimoq/asn1tools` (Python) | `vlm/asn1c` (C) | `P1sec/pycrate` (Python) |
+| --- | --- | --- | --- | --- |
+| Execution Model | Runtime `.asn` parser + typed AST + bit-offset tracer | Runtime `.asn` compiler in Python | Offline `.asn` -> C code generation | Runtime/compiled Python telecom schemas |
+| PER Variants | `BASIC-PER` & `CANONICAL-PER` × `UPER` & `APER` (4 modes) | `uper` & `per` (BASIC) | `UPER` & `APER` | `UPER` & `APER` |
+| Edge-Case Standard Strictness | Strict X.691 §10.9.3.3 0-len align, §11.1 `NULL`, §11.7 semi-constrained `- lb`, §15.2 `CANONICAL-PER` odd-mantissa `REAL`, §24 `OID` `arc0=2` large `arc1` | Known deviations on `REAL` multiple-of-8 odd mantissa, `OID` `2.999.*` decode, `INTEGER (lb..MAX)`, extensible `BIT STRING` | Production telecom C baseline | Telecom 3GPP focus |
+| Runtime Targets | `native`, `js`, `wasm-gc` from single pure MoonBit source | CPython / PyPy | Native C / manual Emscripten port | CPython |
+| External Dependencies | 0 (`moonbitlang/core` only, zero C FFI) | `bitstruct`, `pyparsing` | C compiler + POSIX/libc headers | Python packages |
+| MoonBit Ecosystem Value | First X.691 PER runtime & bit-level tracer on Mooncakes | Used as external differential oracle | Requires C toolchain & FFI | Python-only |
+
 ## Documentation
 
+- [Full-Lifecycle Final Acceptance Report](./docs/ACCEPTANCE_REPORT.md)
 - [ITU-T X.691 Conformance Matrix (8-Column Normative Audit)](./docs/CONFORMANCE.md)
 - [Requirements & Verification Traceability Matrix](./docs/REQUIREMENTS_TRACEABILITY.md)
 - [Project Goal & Acceptance Plan](./goal.md)

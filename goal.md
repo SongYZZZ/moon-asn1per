@@ -95,7 +95,7 @@
 | 构造类型与标签（§19–§23） | `SEQUENCE`、`SEQUENCE OF`、`CHOICE`、`TypeRef` | `[[ ... ]]` 扩展组、v2→v1 未知扩展跳过、`diff_schemas` | 新增 **`SET`**（按 X.680 §8.6 规范标签跨 `Universal`/`Application`/`ContextSpecific`/`Private` 及 `AUTOMATIC`/`IMPLICIT`/`EXPLICIT TAGS` 排序）、**`SET OF`**（CANONICAL-PER §22.1 补零八位组字典序排序）、CANONICAL `DEFAULT` 省略（§19.5） |
 | 字符串、时间与关联类型（§27–§31） | `IA5String`、`VisibleString`、`NumericString`、`PrintableString`、`UTF8String` | `FROM(...)` 受限字母表比特压缩 | 新增已知乘数串 **`BMPString`**、**`UniversalString`**、**`ISO646String`**；非已知乘数串 **`GeneralString`**、**`GraphicString`**、**`TeletexString`/`T61String`**、**`VideotexString`**、**`ObjectDescriptor`**；时间类型 **`GeneralizedTime`**、**`UTCTime`**、**`TIME`**、**`DATE`**、**`TIME-OF-DAY`**、**`DATE-TIME`**、**`DURATION`**；关联类型 **`EXTERNAL`**、**`EMBEDDED PDV`**、**`CHARACTER STRING`** |
 | 参数化与开放类型（§11.2、X.681–X.683） | 扩展槽内部 Open Type | 扩展版本组 Open Type | 新增独立 **`OpenType` / `ANY`**、**参数化类型定义与展开**（`Envelope { Payload }`）及 **信息对象类 `CLASS { &id ..., &Type }` 开放字段与表约束解析** |
-| 验证与工程交付 | 5 个示例、基础单测与 CLI | 10 个示例、190 项测试、80 例 `asn1tools` 差分 | **12 个可运行示例、247 项三后端测试（含红队边界专项测试）、128 例 `asn1tools` 差分、`docs/CONFORMANCE.md` 与 `docs/REQUIREMENTS_TRACEABILITY.md`** |
+| 验证与工程交付 | 5 个示例、基础单测与 CLI | 10 个示例、190 项测试、80 例 `asn1tools` 差分 | **12 个可运行示例、248 项三后端测试（含红队边界专项测试）、128 例 `asn1tools` 差分、`docs/CONFORMANCE.md`、`docs/REQUIREMENTS_TRACEABILITY.md` 与 `docs/ACCEPTANCE_REPORT.md`** |
 
 ### 6.2 明确不做范围（仅限独立的非 X.691 标准与宿主 I/O 层）
 
@@ -173,7 +173,7 @@ pub fn format_trace_table(entries : Array[BitTraceEntry]) -> String
 
 - 逐字节对齐 Apache-2.0 官方许可证原文（SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`）并新增 `NOTICE`。
 - 补齐 ITU-T X.691 §15 `REAL`、§24–§26 `OBJECT IDENTIFIER` / `RELATIVE-OID` / `OID-IRI` / `RELATIVE-OID-IRI`、§21–§22 `SET` / `SET OF` 与 ASN.1 标签推导、BASIC/CANONICAL 四种 PER 变体、§16–§17 具名位串与 `CONTAINING`、§27–§31 全部字符集串（含 `BMPString`、`UniversalString`、`GeneralString` 等 15 种）、时间日期类型与关联类型，以及参数化类型和 `CLASS` 信息对象类开放字段。
-- 新增 `examples/real_and_oid` 与 `examples/set_and_strings`（共 12 个示例），新增 `real_oid_test.mbt`、`set_strings_ioc_test.mbt` 与 `redteam_boundary_test.mbt`（共 247 项测试），将 `scripts/diff_asn1tools.py` 扩展至 **128 个差分用例（64 UPER + 64 APER）**，并建立 [docs/CONFORMANCE.md](./docs/CONFORMANCE.md) 与 [docs/REQUIREMENTS_TRACEABILITY.md](./docs/REQUIREMENTS_TRACEABILITY.md)。
+- 新增 `examples/real_and_oid` 与 `examples/set_and_strings`（共 12 个示例），新增 `real_oid_test.mbt`、`set_strings_ioc_test.mbt` 与 `redteam_boundary_test.mbt`（共 248 项测试），将 `scripts/diff_asn1tools.py` 扩展至 **128 个差分用例（64 UPER + 64 APER）**，并建立 [docs/CONFORMANCE.md](./docs/CONFORMANCE.md)、[docs/REQUIREMENTS_TRACEABILITY.md](./docs/REQUIREMENTS_TRACEABILITY.md) 与 [docs/ACCEPTANCE_REPORT.md](./docs/ACCEPTANCE_REPORT.md)。
 
 ---
 
@@ -200,8 +200,8 @@ pub fn format_trace_table(entries : Array[BitTraceEntry]) -> String
    - 校验根目录 `LICENSE` SHA-256 严格等于 Apache-2.0 官方原文哈希；
    - `moon fmt --check`；
    - `moon check --target native/js/wasm-gc --deny-warn`；
-   - `moon test --target native/js/wasm-gc --deny-warn`（247/247）；
-   - `moon build --target native/js/wasm-gc --release` 与 `moon info`；
+   - `moon test --target native/js/wasm-gc --deny-warn`（248/248）；
+   - `moon build --target native/js/wasm-gc`（Debug 与 `--release`）与 `moon info`；
    - 全部 12 个 `examples/*` 运行验证；
    - 直接运行编译产出的原生 Release CLI 可执行文件，验证公开子命令正常退出（exit `0`）与非法命令非零退出码。
 2. **`interop-asn1tools`**：安装 `asn1tools==0.169.0` 并运行 `python3 scripts/diff_asn1tools.py`（128/128 用例通过）。
@@ -214,8 +214,8 @@ pub fn format_trace_table(entries : Array[BitTraceEntry]) -> String
 | 维度 | `0.1.0` 基线 | `0.2.0` 基线 | `0.3.0` 实测结果 |
 | --- | --- | --- | --- |
 | 目标标准范围 | X.691 核心子集 | 扩展组/字母表/16K 分片 | X.691 §10–§31 全部内置类型 + BASIC/CANONICAL × UPER/APER（详见 `docs/CONFORMANCE.md`） |
-| 有效 MoonBit 代码量（非空非注释） | ≥ 2,800 行 | 11,886 行（43 文件） | **18,446 行**（49 个 `.mbt` 文件：核心 12,366、测试 5,345、CLI 20、示例 715） |
-| 具名自动化测试 | ≥ 80 项 | 190 项 | **247 项**（`native` / `js` / `wasm-gc` 三后端 `--deny-warn` 全部 247/247 通过） |
+| 有效 MoonBit 代码量（非空非注释） | ≥ 2,800 行 | 11,886 行（43 文件） | **18,485 行**（49 个 `.mbt` 文件：核心 12,375、测试 5,375、CLI 20、示例 715） |
+| 具名自动化测试 | ≥ 80 项 | 190 项 | **248 项**（`native` / `js` / `wasm-gc` 三后端 `--deny-warn` 全部 248/248 通过） |
 | 外部差分（`asn1tools 0.169.0`） | — | 80/80 通过 | **128/128 通过（64 UPER + 64 APER，0 失败）** |
 | 可运行示例数 | 5 个 | 10 个 | **12 个**（`examples/*` 全部独立运行通过） |
 | Release 构建与原生 CLI 校验 | — | 三端基准 | 三后端 `--release` 构建全绿，原生 CLI 全部 9 个子命令及错误退出码实测通过 |

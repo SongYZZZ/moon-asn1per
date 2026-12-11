@@ -427,3 +427,40 @@ test "redteam boundary: CodecBudget limits enforced on BMPString, OID, and recur
     Err(e) => inspect(e.kind().to_string(), content="BudgetExceeded")
   }
 }
+
+///|
+test "redteam boundary: X.691 §15.1 BASIC-PER accepts non-canonical REAL forms while §15.2 CANONICAL-PER rejects them" {
+  let s = must_parse_schema(
+    "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN R ::= REAL END",
+  )
+  let budget = CodecBudget::default()
+  // 1) Base-8 (header 0x90: binary=1, sign=0, base=01->8, F=0, exp_fmt=00), exp=1, mantissa=3 -> 3 * 8^1 = 24.0
+  let base8_wire : Array[Byte] = [b'\x03', b'\x90', b'\x01', b'\x03']
+  match decode_per(s, "R", base8_wire, variant_uper(), budget) {
+    Ok(PerValue::RealVal(v)) => assert_eq(v, 24.0)
+    _ => abort("expected BASIC-PER to decode base-8 REAL = 24.0")
+  }
+  assert_true(decode_per(s, "R", base8_wire, variant_cuper(), budget) is Err(_))
+
+  // 2) Even mantissa (header 0x80: base=2, F=0), exp=-2 (0xFE), mantissa=6 -> 6 * 2^-2 = 1.5
+  let even_m_wire : Array[Byte] = [b'\x03', b'\x80', b'\xFE', b'\x06']
+  match decode_per(s, "R", even_m_wire, variant_uper(), budget) {
+    Ok(PerValue::RealVal(v)) => assert_eq(v, 1.5)
+    _ => abort("expected BASIC-PER to decode even-mantissa REAL = 1.5")
+  }
+  assert_true(
+    decode_per(s, "R", even_m_wire, variant_cuper(), budget) is Err(_),
+  )
+
+  // 3) Multi-octet exponent format (header 0x83) used for 1-byte exponent (el=1) -> 3 * 2^-1 = 1.5
+  let exp_fmt3_wire : Array[Byte] = [
+    b'\x04', b'\x83', b'\x01', b'\xFF', b'\x03',
+  ]
+  match decode_per(s, "R", exp_fmt3_wire, variant_uper(), budget) {
+    Ok(PerValue::RealVal(v)) => assert_eq(v, 1.5)
+    _ => abort("expected BASIC-PER to decode exp_fmt=3 REAL = 1.5")
+  }
+  assert_true(
+    decode_per(s, "R", exp_fmt3_wire, variant_cuper(), budget) is Err(_),
+  )
+}

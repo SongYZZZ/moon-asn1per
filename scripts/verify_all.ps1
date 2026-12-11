@@ -11,10 +11,6 @@ function Resolve-MoonBin {
             return $cand
         }
     }
-    $known = "D:\Moonbit\bin\moon.exe"
-    if (Test-Path $known) {
-        return $known
-    }
     $cmd = Get-Command moon.exe -ErrorAction SilentlyContinue
     if ($cmd) {
         return $cmd.Source
@@ -23,14 +19,15 @@ function Resolve-MoonBin {
     if ($cmd2) {
         return $cmd2.Source
     }
-    throw "Could not locate moon.exe or moon binary."
+    $defaultCand = Join-Path $HOME ".moon\bin\moon.exe"
+    if (Test-Path $defaultCand) {
+        return $defaultCand
+    }
+    throw "Could not locate moon.exe or moon binary (set MOON_BIN or MOON_HOME, or add moon to PATH)."
 }
 
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
-if (-not $env:MOON_HOME -and (Test-Path "D:\Moonbit")) {
-    $env:MOON_HOME = "D:\Moonbit"
-}
 $Moon = Resolve-MoonBin
 $Passed = 0
 $Failed = 0

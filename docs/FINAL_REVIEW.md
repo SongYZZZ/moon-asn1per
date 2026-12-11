@@ -23,9 +23,9 @@
 | --- | --- |
 | 工具链版本 | 官方 `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d`，三后端一致 |
 | 许可证完整性 | `LICENSE` SHA-256 = `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`，附 `NOTICE` |
-| 有效 MoonBit 代码量 | `python scripts/count_code.py`：**18,446 行**有效代码（49 个 `.mbt` 文件：核心库 12,366 行、测试 5,345 行、CLI 入口 20 行、12 个示例 715 行） |
+| 有效 MoonBit 代码量 | `python scripts/count_code.py`：**18,485 行**有效代码（49 个 `.mbt` 文件：核心库 12,375 行、测试 5,375 行、CLI 入口 20 行、12 个示例 715 行） |
 | 格式与静态检查 | `moon fmt --check` 零差异；`moon check --target native/js/wasm-gc --deny-warn` 三后端 0 警告、0 错误 |
-| 全量测试与红队边界 | `moon test --target native/js/wasm-gc --deny-warn` 三后端均 **247/247 passed, 0 failed**（含 `redteam_boundary_test.mbt`、`real_oid_test.mbt`、`set_strings_ioc_test.mbt`、1,200 轮固定种子属性测试与 300 组模糊缓冲对抗测试） |
+| 全量测试与红队边界 | `moon test --target native/js/wasm-gc --deny-warn` 三后端均 **248/248 passed, 0 failed**（含 `redteam_boundary_test.mbt`、`real_oid_test.mbt`、`set_strings_ioc_test.mbt`、1,200 轮固定种子属性测试与 300 组模糊缓冲对抗测试） |
 | 三端 Release 构建与原生 CLI | `moon build --target native/js/wasm-gc --release` 全部通过；直接运行 `_build/native/release/build/cmd/main/main.exe` 验证 9 个公开子命令（exit `0`）与非法输入错误退出码（exit `1`） |
 | 可运行示例 | 12 个 `examples/*`（含新增 `real_and_oid` 与 `set_and_strings`）全部运行通过 |
 | 外部成熟工具差分 | `python scripts/diff_asn1tools.py` 对照 `asn1tools 0.169.0`：**128/128 passed, 0 failed（100.0%）**，含 64 UPER + 64 APER 用例，记录于 `docs/interop-results.json` |
