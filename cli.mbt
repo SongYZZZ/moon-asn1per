@@ -232,7 +232,7 @@ pub fn run_cli(args : Array[String]) -> String {
   } else if cmd == "encode" {
     if pos.length() != 3 {
       return cli_usage_error(
-        "usage: encode [--variant uper|aper] <asn1_module> <root_type> <json_value>",
+        "usage: encode [--variant uper|aper|cuper|caper] <asn1_module> <root_type> <json_value>",
       )
     }
     let schema = match parse_asn1_module(pos[0]) {
@@ -250,7 +250,7 @@ pub fn run_cli(args : Array[String]) -> String {
   } else if cmd == "decode" {
     if pos.length() != 3 {
       return cli_usage_error(
-        "usage: decode [--variant uper|aper] <asn1_module> <root_type> <hex_bytes>",
+        "usage: decode [--variant uper|aper|cuper|caper] <asn1_module> <root_type> <hex_bytes>",
       )
     }
     let schema = match parse_asn1_module(pos[0]) {
@@ -272,7 +272,7 @@ pub fn run_cli(args : Array[String]) -> String {
   } else if cmd == "trace" {
     if pos.length() != 3 {
       return cli_usage_error(
-        "usage: trace [--variant uper|aper] [--format json|table] <asn1_module> <root_type> <json_value>",
+        "usage: trace [--variant uper|aper|cuper|caper] [--format json|table] <asn1_module> <root_type> <json_value>",
       )
     }
     let schema = match parse_asn1_module(pos[0]) {
@@ -294,7 +294,7 @@ pub fn run_cli(args : Array[String]) -> String {
   } else if cmd == "roundtrip" {
     if pos.length() != 3 {
       return cli_usage_error(
-        "usage: roundtrip [--variant uper|aper] <asn1_module> <root_type> <json_value>",
+        "usage: roundtrip [--variant uper|aper|cuper|caper] <asn1_module> <root_type> <json_value>",
       )
     }
     let schema = match parse_asn1_module(pos[0]) {

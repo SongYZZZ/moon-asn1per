@@ -56,7 +56,11 @@ fn default_val_to_per_value(dv : DefaultVal, field_type : AsnType) -> PerValue {
   match dv {
     DefBool(b) => BoolVal(b)
     DefInt(v) => IntVal(v)
+    DefReal(r) => RealVal(r)
     DefString(s) => StrVal(s)
+    DefOid(oid) => OidVal(oid)
+    DefBitString(bytes, bit_len) => BitVal(bytes, bit_len)
+    DefOctetHex(bytes) => OctetVal(bytes)
     DefNull => NullVal
     DefIdent(id) =>
       match field_type {
@@ -69,20 +73,49 @@ fn default_val_to_per_value(dv : DefaultVal, field_type : AsnType) -> PerValue {
 ///|
 /// Check whether a candidate field value matches a `DefaultVal`.
 fn matches_default_val(
+  schema : Schema,
   val : PerValue,
   dv : DefaultVal,
   field_type : AsnType,
 ) -> Bool {
-  let def_v = default_val_to_per_value(dv, field_type)
+  let concrete = resolve_underlying_type(schema, field_type, 0)
+  let def_v = default_val_to_per_value(dv, concrete)
   match (val, def_v) {
-    (StrVal(a), EnumVal(b)) => a == b
-    (EnumVal(a), StrVal(b)) => a == b
+    (StrVal(a), EnumVal(b)) | (EnumVal(a), StrVal(b)) => a == b
+    (IntVal(i), RealVal(r)) | (RealVal(r), IntVal(i)) =>
+      real_values_equal(i.to_double(), r)
+    (StrVal(s), RealVal(r)) =>
+      try {
+        let parsed = parse_real_string(s, ValueValidate, 0, "")
+        real_values_equal(parsed, r)
+      } catch {
+        _ => false
+      }
+    (StrVal(s), OctetVal(b)) =>
+      same_bytes(hex_to_bytes_inner(s), b) catch {
+        _ => false
+      }
+    (StrVal(s), BitVal(b, bl)) =>
+      try {
+        let (sb, sbl) = bin_string_to_bitstring_inner(s, "")
+        sbl == bl && same_bitstrings(sb, b, bl)
+      } catch {
+        _ => false
+      }
+    (StrVal(s), OidVal(o)) =>
+      try {
+        let (norm, _) = encode_oid_octets(s, ValueValidate, 0, "")
+        norm == o
+      } catch {
+        _ => s == o
+      }
     _ => per_value_equal(val, def_v)
   }
 }
 
 ///|
-/// Encode `val` against root type `root_name` in `schema` using UPER or APER.
+/// Encode `val` against root type `root_name` in `schema` using any `PerVariant`
+/// (`Uper`, `Aper`, `CanonicalUper`, or `CanonicalAper`).
 pub fn encode_per(
   schema : Schema,
   root_name : String,
@@ -113,7 +146,7 @@ pub fn encode_per_with_trace(
 }
 
 ///|
-/// Parse a JSON string and encode it directly using UPER or APER with trace.
+/// Parse a JSON string and encode it directly using the selected `PerVariant` with trace.
 pub fn encode_json_per(
   schema : Schema,
   root_name : String,
@@ -124,6 +157,22 @@ pub fn encode_json_per(
   match parse_json_value(json) {
     Err(e) => Err(e)
     Ok(val) => encode_per_with_trace(schema, root_name, val, variant, budget)
+  }
+}
+
+///|
+/// Encode a typed `PerValue` as `type_name` and wrap its complete PER encoding
+/// into an `OctetVal` suitable for an `OpenType` / Information Object Class `&Type` field.
+pub fn encode_open_type_value(
+  schema : Schema,
+  type_name : String,
+  val : PerValue,
+  variant : PerVariant,
+  budget : CodecBudget,
+) -> Result[PerValue, PerError] {
+  match encode_per(schema, type_name, val, variant, budget) {
+    Ok(bytes) => Ok(OctetVal(bytes))
+    Err(e) => Err(e)
   }
 }
 
@@ -186,6 +235,7 @@ fn encode_type(
     )
   }
   match ty {
+    Tagged(_, _, inner) => encode_type(ctx, w, inner, val, depth + 1, path)
     TypeRef(name) =>
       match ctx.schema.find_type(name) {
         Some(resolved) => encode_type(ctx, w, resolved, val, depth + 1, path)
@@ -240,19 +290,479 @@ fn encode_type(
           )
       }
     Integer(ic) => encode_integer(ctx, w, ic, val, path)
+    Real(base10) => encode_real(ctx, w, base10, val, path)
     Enumerated(root, ext, exts) =>
       encode_enumerated(ctx, w, root, ext, exts, val, path)
-    BitString(sc) => encode_bitstring(ctx, w, sc, val, path)
-    OctetString(sc) => encode_octetstring(ctx, w, sc, val, path)
+    BitString(sc) => {
+      let (bytes, bit_len) = coerce_bitstring(val, path)
+      encode_bitstring_raw(ctx, w, sc, bytes, bit_len, "BIT_STRING", path)
+    }
+    BitStringNamed(named_bits, sc) => {
+      let (bytes, bit_len) = coerce_named_bitstring(val, named_bits, sc, path)
+      encode_bitstring_raw(ctx, w, sc, bytes, bit_len, "NAMED_BIT_STRING", path)
+    }
+    BitStringContaining(target, sc) =>
+      encode_bitstring_containing(ctx, w, target, sc, val, depth, path)
+    OctetString(sc) => {
+      let bytes = coerce_octetstring(val, path)
+      encode_octetstring_raw(ctx, w, sc, bytes, "OCTET_STRING", path)
+    }
+    OctetStringContaining(target, sc) =>
+      encode_octetstring_containing(ctx, w, target, sc, val, depth, path)
+    OpenType => encode_open_type_field(ctx, w, val, path)
+    ObjectIdentifier => encode_oid(ctx, w, val, path)
+    RelativeOid => encode_relative_oid(ctx, w, val, path)
+    OidIri => encode_iri(ctx, w, true, val, path)
+    RelativeOidIri => encode_iri(ctx, w, false, val, path)
     RestrictedString(kind, sc, permitted) =>
       encode_restricted_string(ctx, w, kind, sc, permitted, val, path)
+    Time => encode_time_utf8(ctx, w, "TIME", val, path)
+    Duration => encode_time_utf8(ctx, w, "DURATION", val, path)
+    Date => encode_date(ctx, w, val, path)
+    TimeOfDay => encode_time_of_day(ctx, w, val, path)
+    DateTime => encode_date_time(ctx, w, val, path)
+    External =>
+      encode_type(ctx, w, associated_external_type(), val, depth + 1, path)
+    EmbeddedPdv =>
+      encode_type(ctx, w, associated_embedded_pdv_type(), val, depth + 1, path)
+    CharacterString =>
+      encode_type(
+        ctx,
+        w,
+        associated_character_string_type(),
+        val,
+        depth + 1,
+        path,
+      )
     Sequence(root, ext, exts) =>
-      encode_sequence(ctx, w, root, ext, exts, val, depth, path)
+      encode_seq_like(ctx, w, root, ext, exts, val, depth, path, "SEQUENCE")
+    Set(root, ext, exts) => {
+      let sorted_root = sorted_set_root(ctx.schema, root, exts, path)
+      encode_seq_like(ctx, w, sorted_root, ext, exts, val, depth, path, "SET")
+    }
     SequenceOf(elem, sc) =>
-      encode_sequence_of(ctx, w, elem, sc, val, depth, path)
+      encode_sequence_of_like(ctx, w, elem, sc, val, depth, path, false)
+    SetOf(elem, sc) =>
+      encode_sequence_of_like(ctx, w, elem, sc, val, depth, path, true)
     Choice(root, ext, exts) =>
       encode_choice(ctx, w, root, ext, exts, val, depth, path)
   }
+}
+
+///|
+fn encode_real(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  base10 : Bool,
+  val : PerValue,
+  path : String,
+) -> Unit raise {
+  let d = coerce_real(val, Encode, w.bit_length(), path)
+  let start = w.bit_length()
+  let octets = if base10 {
+    encode_real_decimal_octets(d)
+  } else {
+    encode_real_binary_octets(d)
+  }
+  write_fragmented_bytes(w, octets, ctx.variant, path)
+  let rule = if base10 { "REAL_BASE10" } else { "REAL" }
+  ctx.push_trace(
+    path,
+    start,
+    w.bit_length(),
+    rule,
+    "\{octets.length()} content octet(s)",
+  )
+}
+
+///|
+fn encode_oid(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  val : PerValue,
+  path : String,
+) -> Unit raise {
+  let (canonical, octets) = coerce_oid(val, Encode, w.bit_length(), path)
+  if octets.length() > ctx.budget.max_items {
+    raise make_error(
+      Budget,
+      BudgetExceeded,
+      w.bit_length(),
+      path,
+      "OBJECT IDENTIFIER octet length exceeds max_items (\{ctx.budget.max_items})",
+    )
+  }
+  let start = w.bit_length()
+  write_fragmented_bytes(w, octets, ctx.variant, path)
+  ctx.push_trace(
+    path,
+    start,
+    w.bit_length(),
+    "OBJECT_IDENTIFIER",
+    "\{canonical} (\{octets.length()}B)",
+  )
+}
+
+///|
+fn encode_relative_oid(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  val : PerValue,
+  path : String,
+) -> Unit raise {
+  let (canonical, octets) = coerce_relative_oid(
+    val,
+    Encode,
+    w.bit_length(),
+    path,
+  )
+  if octets.length() > ctx.budget.max_items {
+    raise make_error(
+      Budget,
+      BudgetExceeded,
+      w.bit_length(),
+      path,
+      "RELATIVE-OID octet length exceeds max_items (\{ctx.budget.max_items})",
+    )
+  }
+  let start = w.bit_length()
+  write_fragmented_bytes(w, octets, ctx.variant, path)
+  ctx.push_trace(
+    path,
+    start,
+    w.bit_length(),
+    "RELATIVE_OID",
+    "\{canonical} (\{octets.length()}B)",
+  )
+}
+
+///|
+fn encode_iri(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  is_absolute : Bool,
+  val : PerValue,
+  path : String,
+) -> Unit raise {
+  let s = match val {
+    StrVal(x) | OidVal(x) => x
+    _ =>
+      raise make_error(
+        Encode,
+        TypeMismatch,
+        w.bit_length(),
+        path,
+        "expected IRI string",
+      )
+  }
+  validate_iri_syntax(s, is_absolute, Encode, w.bit_length(), path)
+  let bytes = @utf8.encode(s).to_array()
+  if bytes.length() > ctx.budget.max_string_len {
+    raise make_error(
+      Budget,
+      BudgetExceeded,
+      w.bit_length(),
+      path,
+      "IRI byte length exceeds max_string_len (\{ctx.budget.max_string_len})",
+    )
+  }
+  let start = w.bit_length()
+  write_fragmented_bytes(w, bytes, ctx.variant, path)
+  ctx.push_trace(
+    path,
+    start,
+    w.bit_length(),
+    if is_absolute {
+      "OID_IRI"
+    } else {
+      "RELATIVE_OID_IRI"
+    },
+    "\{bytes.length()} UTF-8 byte(s)",
+  )
+}
+
+///|
+fn encode_time_utf8(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  rule : String,
+  val : PerValue,
+  path : String,
+) -> Unit raise {
+  let s = match val {
+    StrVal(x) => x
+    _ =>
+      raise make_error(
+        Encode,
+        TypeMismatch,
+        w.bit_length(),
+        path,
+        "expected \{rule} string",
+      )
+  }
+  // X.691 §31.2.1: remove any ASCII space characters before UTF-8 octet encoding
+  let sb = StringBuilder()
+  for ch in s {
+    if ch != ' ' {
+      sb.write_char(ch)
+    }
+  }
+  let clean = sb.to_string()
+  if clean.length() == 0 {
+    raise make_error(
+      Encode,
+      SyntaxError,
+      w.bit_length(),
+      path,
+      "\{rule} string cannot be empty",
+    )
+  }
+  let bytes = @utf8.encode(clean).to_array()
+  if bytes.length() > ctx.budget.max_string_len {
+    raise make_error(
+      Budget,
+      BudgetExceeded,
+      w.bit_length(),
+      path,
+      "\{rule} byte length exceeds max_string_len (\{ctx.budget.max_string_len})",
+    )
+  }
+  let start = w.bit_length()
+  write_fragmented_bytes(w, bytes, ctx.variant, path)
+  ctx.push_trace(path, start, w.bit_length(), rule, clean)
+}
+
+///|
+fn write_date_encoding_bits(
+  w : BitWriter,
+  year : Int64,
+  month : Int32,
+  day : Int32,
+  variant : PerVariant,
+  path : String,
+) -> Unit raise {
+  // ITU-T X.691 §31.3.1 DATE-ENCODING:
+  // year CHOICE { immediate (2005..2020), near-future (2021..2276), near-past (1749..2004), remainder (unconstrained) }
+  if year >= 2005L && year <= 2020L {
+    write_constrained_whole(w, 0L, 0L, 3L, variant, path)
+    write_constrained_whole(w, year, 2005L, 2020L, variant, path)
+  } else if year >= 2021L && year <= 2276L {
+    write_constrained_whole(w, 1L, 0L, 3L, variant, path)
+    write_constrained_whole(w, year, 2021L, 2276L, variant, path)
+  } else if year >= 1749L && year <= 2004L {
+    write_constrained_whole(w, 2L, 0L, 3L, variant, path)
+    write_constrained_whole(w, year, 1749L, 2004L, variant, path)
+  } else {
+    write_constrained_whole(w, 3L, 0L, 3L, variant, path)
+    write_unconstrained_whole(w, year, variant, path)
+  }
+  write_constrained_whole(w, month.to_int64(), 1L, 12L, variant, path)
+  write_constrained_whole(w, day.to_int64(), 1L, 31L, variant, path)
+}
+
+///|
+fn write_time_of_day_encoding_bits(
+  w : BitWriter,
+  hh : Int32,
+  mm : Int32,
+  ss : Int32,
+  variant : PerVariant,
+  path : String,
+) -> Unit raise {
+  write_constrained_whole(w, hh.to_int64(), 0L, 24L, variant, path)
+  write_constrained_whole(w, mm.to_int64(), 0L, 59L, variant, path)
+  write_constrained_whole(w, ss.to_int64(), 0L, 60L, variant, path)
+}
+
+///|
+fn encode_date(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  val : PerValue,
+  path : String,
+) -> Unit raise {
+  let s = match val {
+    StrVal(x) => x
+    _ =>
+      raise make_error(
+        Encode,
+        TypeMismatch,
+        w.bit_length(),
+        path,
+        "expected DATE string 'YYYY-MM-DD'",
+      )
+  }
+  let (year, month, day) = parse_asn1_date(s, Encode, w.bit_length(), path)
+  let start = w.bit_length()
+  write_date_encoding_bits(w, year, month, day, ctx.variant, path)
+  ctx.push_trace(
+    path,
+    start,
+    w.bit_length(),
+    "DATE",
+    format_asn1_date(year, month, day),
+  )
+}
+
+///|
+fn encode_time_of_day(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  val : PerValue,
+  path : String,
+) -> Unit raise {
+  let s = match val {
+    StrVal(x) => x
+    _ =>
+      raise make_error(
+        Encode,
+        TypeMismatch,
+        w.bit_length(),
+        path,
+        "expected TIME-OF-DAY string 'HH:MM:SS'",
+      )
+  }
+  let (hh, mm, ss) = parse_asn1_time_of_day(s, Encode, w.bit_length(), path)
+  let start = w.bit_length()
+  write_time_of_day_encoding_bits(w, hh, mm, ss, ctx.variant, path)
+  ctx.push_trace(
+    path,
+    start,
+    w.bit_length(),
+    "TIME_OF_DAY",
+    format_asn1_time_of_day(hh, mm, ss),
+  )
+}
+
+///|
+fn encode_date_time(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  val : PerValue,
+  path : String,
+) -> Unit raise {
+  let s = match val {
+    StrVal(x) => x
+    _ =>
+      raise make_error(
+        Encode,
+        TypeMismatch,
+        w.bit_length(),
+        path,
+        "expected DATE-TIME string 'YYYY-MM-DDTHH:MM:SS'",
+      )
+  }
+  let ((year, month, day), (hh, mm, ss)) = parse_asn1_date_time(
+    s,
+    Encode,
+    w.bit_length(),
+    path,
+  )
+  let start = w.bit_length()
+  write_date_encoding_bits(w, year, month, day, ctx.variant, path)
+  write_time_of_day_encoding_bits(w, hh, mm, ss, ctx.variant, path)
+  ctx.push_trace(
+    path,
+    start,
+    w.bit_length(),
+    "DATE_TIME",
+    "\{format_asn1_date(year, month, day)}T\{format_asn1_time_of_day(hh, mm, ss)}",
+  )
+}
+
+///|
+fn encode_open_type_field(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  val : PerValue,
+  path : String,
+) -> Unit raise {
+  let bytes = coerce_octetstring(val, path)
+  if bytes.length() == 0 {
+    raise make_error(
+      Encode,
+      InvalidLengthDeterminant,
+      w.bit_length(),
+      path,
+      "OPEN_TYPE payload must contain at least 1 octet",
+    )
+  }
+  if bytes.length() > ctx.budget.max_items {
+    raise make_error(
+      Budget,
+      BudgetExceeded,
+      w.bit_length(),
+      path,
+      "OPEN_TYPE length \{bytes.length()} exceeds max_items (\{ctx.budget.max_items})",
+    )
+  }
+  let start = w.bit_length()
+  write_open_type_bytes(w, bytes, ctx.variant, path)
+  ctx.push_trace(
+    path,
+    start,
+    w.bit_length(),
+    "OPEN_TYPE",
+    "\{bytes.length()} octet(s)",
+  )
+}
+
+///|
+fn encode_bitstring_containing(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  target : AsnType,
+  sc : SizeConstraint,
+  val : PerValue,
+  depth : Int32,
+  path : String,
+) -> Unit raise {
+  let (bytes, bit_len) = match val {
+    BitVal(b, bl) => (b, bl)
+    _ => {
+      let tmp_w = BitWriter::new(ctx.budget)
+      let inner_ctx : EncodeCtx = {
+        schema: ctx.schema,
+        variant: ctx.variant,
+        budget: ctx.budget,
+        record_trace: false,
+        trace: [],
+      }
+      encode_type(inner_ctx, tmp_w, target, val, depth + 1, path)
+      let complete = tmp_w.to_bytes()
+      (complete, complete.length() * 8)
+    }
+  }
+  encode_bitstring_raw(
+    ctx, w, sc, bytes, bit_len, "BIT_STRING_CONTAINING", path,
+  )
+}
+
+///|
+fn encode_octetstring_containing(
+  ctx : EncodeCtx,
+  w : BitWriter,
+  target : AsnType,
+  sc : SizeConstraint,
+  val : PerValue,
+  depth : Int32,
+  path : String,
+) -> Unit raise {
+  let bytes = if is_preencoded_containing_octets(ctx.schema, target, val) {
+    coerce_octetstring(val, path)
+  } else {
+    let tmp_w = BitWriter::new(ctx.budget)
+    let inner_ctx : EncodeCtx = {
+      schema: ctx.schema,
+      variant: ctx.variant,
+      budget: ctx.budget,
+      record_trace: false,
+      trace: [],
+    }
+    encode_type(inner_ctx, tmp_w, target, val, depth + 1, path)
+    tmp_w.to_bytes()
+  }
+  encode_octetstring_raw(ctx, w, sc, bytes, "OCTET_STRING_CONTAINING", path)
 }
 
 ///|
@@ -437,7 +947,6 @@ fn write_fragmented_bitstring_bits(
     }
     let chunk_bits = mult * 16384
     write_fragment_header(w, mult, variant, path)
-    // chunk_bits is always a multiple of 8, and bit_off is always a multiple of 8
     let byte_off = bit_off / 8
     let chunk_bytes = chunk_bits / 8
     for i = 0; i < chunk_bytes; i = i + 1 {
@@ -464,14 +973,15 @@ fn write_fragmented_bitstring_bits(
 }
 
 ///|
-fn encode_bitstring(
+fn encode_bitstring_raw(
   ctx : EncodeCtx,
   w : BitWriter,
   sc : SizeConstraint,
-  val : PerValue,
+  bytes : Array[Byte],
+  bit_len : Int32,
+  rule : String,
   path : String,
 ) -> Unit raise {
-  let (bytes, bit_len) = coerce_bitstring(val, path)
   if bit_len > ctx.budget.max_items {
     raise make_error(
       Budget,
@@ -499,12 +1009,9 @@ fn encode_bitstring(
       if !in_root || max >= 65536 {
         write_fragmented_bitstring_bits(w, bytes, bit_len, ctx.variant, path)
       } else if min == max {
-        if max == 0 {
-          ()
-        } else {
-          match ctx.variant {
-            Aper => if max > 16 { let _ = w.align_to_octet(path~) }
-            Uper => ()
+        if max > 0 {
+          if ctx.variant.is_aligned() && max > 16 {
+            let _ = w.align_to_octet(path~)
           }
           w.write_bit_bytes(bytes, bit_len, path~)
         }
@@ -518,11 +1025,8 @@ fn encode_bitstring(
           path,
         )
         if bit_len > 0 {
-          match ctx.variant {
-            Aper => {
-              let _ = w.align_to_octet(path~)
-            }
-            Uper => ()
+          if ctx.variant.is_aligned() {
+            let _ = w.align_to_octet(path~)
           }
           w.write_bit_bytes(bytes, bit_len, path~)
         }
@@ -546,18 +1050,18 @@ fn encode_bitstring(
     Unbounded =>
       write_fragmented_bitstring_bits(w, bytes, bit_len, ctx.variant, path)
   }
-  ctx.push_trace(path, start, w.bit_length(), "BIT_STRING", "\{bit_len} bit(s)")
+  ctx.push_trace(path, start, w.bit_length(), rule, "\{bit_len} bit(s)")
 }
 
 ///|
-fn encode_octetstring(
+fn encode_octetstring_raw(
   ctx : EncodeCtx,
   w : BitWriter,
   sc : SizeConstraint,
-  val : PerValue,
+  bytes : Array[Byte],
+  rule : String,
   path : String,
 ) -> Unit raise {
-  let bytes = coerce_octetstring(val, path)
   let n = bytes.length()
   if n > ctx.budget.max_items {
     raise make_error(
@@ -586,12 +1090,9 @@ fn encode_octetstring(
       if !in_root || max >= 65536 {
         write_fragmented_bytes(w, bytes, ctx.variant, path)
       } else if min == max {
-        if max == 0 {
-          ()
-        } else {
-          match ctx.variant {
-            Aper => if max > 2 { let _ = w.align_to_octet(path~) }
-            Uper => ()
+        if max > 0 {
+          if ctx.variant.is_aligned() && max > 2 {
+            let _ = w.align_to_octet(path~)
           }
           w.write_bytes(bytes, path~)
         }
@@ -605,11 +1106,8 @@ fn encode_octetstring(
           path,
         )
         if n > 0 {
-          match ctx.variant {
-            Aper => {
-              let _ = w.align_to_octet(path~)
-            }
-            Uper => ()
+          if ctx.variant.is_aligned() {
+            let _ = w.align_to_octet(path~)
           }
           w.write_bytes(bytes, path~)
         }
@@ -632,7 +1130,7 @@ fn encode_octetstring(
     }
     Unbounded => write_fragmented_bytes(w, bytes, ctx.variant, path)
   }
-  ctx.push_trace(path, start, w.bit_length(), "OCTET_STRING", "\{n} byte(s)")
+  ctx.push_trace(path, start, w.bit_length(), rule, "\{n} byte(s)")
 }
 
 ///|
@@ -645,13 +1143,11 @@ fn write_known_mult_chars(
   variant : PerVariant,
   path : String,
 ) -> Unit raise {
-  let b = match variant {
-    Uper => eff.bits_uper
-    Aper => eff.bits_aper
-  }
-  let use_raw = match variant {
-    Uper => eff.use_raw_code_uper
-    Aper => eff.use_raw_code_aper
+  let b = if variant.is_aligned() { eff.bits_aper } else { eff.bits_uper }
+  let use_raw = if variant.is_aligned() {
+    eff.use_raw_code_aper
+  } else {
+    eff.use_raw_code_uper
   }
   if b == 0 {
     return
@@ -663,7 +1159,8 @@ fn write_known_mult_chars(
     } else {
       sorted_codes_index(eff.codes, code)
     }
-    w.write_bits_int(encoded, b, path~)
+    let u = encoded.to_int64().reinterpret_as_uint64() & 0xFFFFFFFFUL
+    w.write_bits_u64(u, b, path~)
   }
 }
 
@@ -729,27 +1226,40 @@ fn encode_restricted_string(
     )
   }
   let start = w.bit_length()
-  match kind {
-    UTF8String => {
-      // X.691 §30.3: UTF8String is NOT a known-multiplier string; size constraints are not PER-visible
-      let bytes = @utf8.encode(s).to_array()
-      write_fragmented_bytes(w, bytes, ctx.variant, path)
-      ctx.push_trace(
-        path,
-        start,
+  if !kind.is_known_multiplier() && !kind.is_visible_time() {
+    // X.691 §30.6: non-known-multiplier character strings (UTF8String, GeneralString,
+    // GraphicString, TeletexString, VideotexString, ObjectDescriptor)
+    let bytes = @utf8.encode(s).to_array()
+    if bytes.length() > ctx.budget.max_string_len {
+      raise make_error(
+        Budget,
+        BudgetExceeded,
         w.bit_length(),
-        "UTF8_STRING",
-        "\{bytes.length()} UTF-8 byte(s)",
+        path,
+        "\{kind.to_string()} byte length exceeds max_string_len (\{ctx.budget.max_string_len})",
       )
-      return
     }
-    _ => ()
+    write_fragmented_bytes(w, bytes, ctx.variant, path)
+    let rule = match kind {
+      UTF8String => "UTF8_STRING"
+      _ => kind.to_string()
+    }
+    ctx.push_trace(
+      path,
+      start,
+      w.bit_length(),
+      rule,
+      "\{bytes.length()} octet(s)",
+    )
+    return
   }
-  let eff = compute_effective_alphabet(kind, permitted, path)
+  let wire_permitted = if kind.is_visible_time() { None } else { permitted }
+  let wire_sc = if kind.is_visible_time() { Unbounded } else { sc }
+  let eff = compute_effective_alphabet(kind, wire_permitted, path)
   let codes : Array[Int32] = []
   for ch in s {
     let c = ch.to_int()
-    if !sorted_codes_contains(eff.codes, c) {
+    if !eff.contains(c) {
       raise make_error(
         Encode,
         InvalidAlphabetChar,
@@ -761,11 +1271,18 @@ fn encode_restricted_string(
     codes.push(c)
   }
   let n = codes.length()
-  let b = match ctx.variant {
-    Uper => eff.bits_uper
-    Aper => eff.bits_aper
+  if kind.is_visible_time() && n == 0 {
+    raise make_error(
+      Encode,
+      InvalidConstraint,
+      w.bit_length(),
+      path,
+      "\{kind.to_string()} cannot be empty",
+    )
   }
-  match sc {
+  let b = if ctx.variant.is_aligned() { eff.bits_aper } else { eff.bits_uper }
+  let b64 = b.to_int64()
+  match wire_sc {
     Bounded(min, max, ext) => {
       let in_root = n >= min && n <= max
       if ext {
@@ -783,9 +1300,8 @@ fn encode_restricted_string(
         write_fragmented_chars(w, codes, eff, ctx.variant, path)
       } else if min == max {
         if max > 0 {
-          match ctx.variant {
-            Aper => if max * b > 16 { let _ = w.align_to_octet(path~) }
-            Uper => ()
+          if ctx.variant.is_aligned() && max.to_int64() * b64 > 16L {
+            let _ = w.align_to_octet(path~)
           }
           write_known_mult_chars(w, codes, 0, n, eff, ctx.variant, path)
         }
@@ -799,9 +1315,8 @@ fn encode_restricted_string(
           path,
         )
         if n > 0 {
-          match ctx.variant {
-            Aper => if max * b >= 16 { let _ = w.align_to_octet(path~) }
-            Uper => ()
+          if ctx.variant.is_aligned() && max.to_int64() * b64 >= 16L {
+            let _ = w.align_to_octet(path~)
           }
           write_known_mult_chars(w, codes, 0, n, eff, ctx.variant, path)
         }
@@ -836,16 +1351,18 @@ fn encode_restricted_string(
 ///|
 /// Determine whether a `SeqField` should be encoded on the wire and return its value if present.
 fn resolve_seq_field_encode(
+  schema : Schema,
   fields : Array[NamedVal],
   f : SeqField,
   path : String,
   bit_offset : Int32,
+  kind_label : String,
 ) -> PerValue? raise {
   match find_named_val(fields, f.name) {
     Some(fv) =>
       match f.default_val {
         Some(dv) =>
-          if matches_default_val(fv, dv, f.field_type) {
+          if matches_default_val(schema, fv, dv, f.field_type) {
             None
           } else {
             Some(fv)
@@ -861,14 +1378,14 @@ fn resolve_seq_field_encode(
           MissingField,
           bit_offset,
           "\{path}.\{f.name}",
-          "missing required SEQUENCE field '\{f.name}'",
+          "missing required \{kind_label} field '\{f.name}'",
         )
       }
   }
 }
 
 ///|
-fn encode_sequence(
+fn encode_seq_like(
   ctx : EncodeCtx,
   w : BitWriter,
   root : Array[SeqField],
@@ -877,6 +1394,7 @@ fn encode_sequence(
   val : PerValue,
   depth : Int32,
   path : String,
+  kind_label : String,
 ) -> Unit raise {
   let fields = match val {
     SeqVal(fs) => fs
@@ -886,10 +1404,9 @@ fn encode_sequence(
         TypeMismatch,
         w.bit_length(),
         path,
-        "expected SEQUENCE object",
+        "expected \{kind_label} object",
       )
   }
-  // Reject unknown fields before writing bits
   let known : Array[String] = []
   for i = 0; i < root.length(); i = i + 1 {
     known.push(root[i].name)
@@ -910,11 +1427,10 @@ fn encode_sequence(
         UnknownField,
         w.bit_length(),
         "\{path}.\{fields[i].name}",
-        "unknown SEQUENCE field '\{fields[i].name}'",
+        "unknown \{kind_label} field '\{fields[i].name}'",
       )
     }
   }
-  // Check which extensions are present
   let ext_presence : Array[Bool] = []
   let mut any_ext = false
   for i = 0; i < exts.length(); i = i + 1 {
@@ -923,7 +1439,7 @@ fn encode_sequence(
         match find_named_val(fields, f.name) {
           Some(fv) =>
             match f.default_val {
-              Some(dv) => !matches_default_val(fv, dv, f.field_type)
+              Some(dv) => !matches_default_val(ctx.schema, fv, dv, f.field_type)
               None => true
             }
           None => false
@@ -947,7 +1463,7 @@ fn encode_sequence(
     }
     ext_presence.push(present)
   }
-  // Step 1: extension bit
+  let prefix = if kind_label == "SET" { "SET" } else { "SEQ" }
   if extensible {
     let s = w.bit_length()
     w.write_bit(any_ext, path~)
@@ -955,7 +1471,7 @@ fn encode_sequence(
       path,
       s,
       w.bit_length(),
-      "SEQ_EXT_BIT",
+      "\{prefix}_EXT_BIT",
       if any_ext {
         "extensions present"
       } else {
@@ -963,13 +1479,19 @@ fn encode_sequence(
       },
     )
   }
-  // Step 2: root optional/default presence bitmap
   let root_vals : Array[PerValue?] = []
   let opt_start = w.bit_length()
   let mut opt_count = 0
   for i = 0; i < root.length(); i = i + 1 {
     let f = root[i]
-    let resolved = resolve_seq_field_encode(fields, f, path, w.bit_length())
+    let resolved = resolve_seq_field_encode(
+      ctx.schema,
+      fields,
+      f,
+      path,
+      w.bit_length(),
+      kind_label,
+    )
     root_vals.push(resolved)
     if f.has_presence_bit() {
       let present = match resolved {
@@ -985,11 +1507,10 @@ fn encode_sequence(
       path,
       opt_start,
       w.bit_length(),
-      "SEQ_OPT_BITMAP",
+      "\{prefix}_OPT_BITMAP",
       "\{opt_count} optional/default flag(s)",
     )
   }
-  // Step 3: encode present root fields
   for i = 0; i < root.length(); i = i + 1 {
     match root_vals[i] {
       Some(fv) =>
@@ -1004,7 +1525,6 @@ fn encode_sequence(
       None => ()
     }
   }
-  // Step 4: encode extensions if any_ext
   if extensible && any_ext {
     let bm_start = w.bit_length()
     write_normally_small_length(w, exts.length(), ctx.variant, path)
@@ -1015,7 +1535,7 @@ fn encode_sequence(
       path,
       bm_start,
       w.bit_length(),
-      "SEQ_EXT_BITMAP",
+      "\{prefix}_EXT_BITMAP",
       "\{exts.length()} extension slot(s)",
     )
     for i = 0; i < exts.length(); i = i + 1 {
@@ -1055,15 +1575,16 @@ fn encode_sequence(
           "\{path}.\{f.name}"
         }
         Group(g) => {
-          // Encode extension group as a mini-SEQUENCE (optional bitmap + present fields)
           let g_vals : Array[PerValue?] = []
           for j = 0; j < g.length(); j = j + 1 {
             let gf = g[j]
             let resolved = resolve_seq_field_encode(
+              ctx.schema,
               fields,
               gf,
               path,
               w.bit_length(),
+              kind_label,
             )
             g_vals.push(resolved)
             if gf.has_presence_bit() {
@@ -1105,7 +1626,66 @@ fn encode_sequence(
 }
 
 ///|
-fn encode_sequence_of(
+fn compare_padded_octets(a : Array[Byte], b : Array[Byte]) -> Int32 {
+  let min_len = if a.length() < b.length() { a.length() } else { b.length() }
+  for i = 0; i < min_len; i = i + 1 {
+    let av = a[i].to_int()
+    let bv = b[i].to_int()
+    if av != bv {
+      return av - bv
+    }
+  }
+  a.length() - b.length()
+}
+
+///|
+/// Sort `SET OF` items per ITU-T X.691 §22.1 when `ctx.variant.is_canonical()` is true:
+/// each component encoding is padded with 0..7 trailing zero bits to an octet multiple and
+/// compared in ascending unsigned-octet lexicographical order.
+fn canonical_sort_set_of_items(
+  ctx : EncodeCtx,
+  elem : AsnType,
+  items : Array[PerValue],
+  depth : Int32,
+  path : String,
+) -> Array[PerValue] raise {
+  let out : Array[PerValue] = []
+  for i = 0; i < items.length(); i = i + 1 {
+    out.push(items[i])
+  }
+  if !ctx.variant.is_canonical() || out.length() <= 1 {
+    return out
+  }
+  let keys : Array[Array[Byte]] = []
+  let inner_ctx : EncodeCtx = {
+    schema: ctx.schema,
+    variant: ctx.variant,
+    budget: ctx.budget,
+    record_trace: false,
+    trace: [],
+  }
+  for i = 0; i < out.length(); i = i + 1 {
+    let tmp_w = BitWriter::new(ctx.budget)
+    encode_type(inner_ctx, tmp_w, elem, out[i], depth + 1, "\{path}[\{i}]")
+    keys.push(tmp_w.to_raw_bytes())
+  }
+  for i = 1; i < out.length(); i = i + 1 {
+    let kv = out[i]
+    let kb = keys[i]
+    let mut j = i - 1
+    while j >= 0 && compare_padded_octets(keys[j], kb) > 0 {
+      out[j + 1] = out[j]
+      keys[j + 1] = keys[j]
+      j = j - 1
+    }
+    out[j + 1] = kv
+    keys[j + 1] = kb
+  }
+  out
+}
+
+///|
+fn encode_sequence_of_like(
   ctx : EncodeCtx,
   w : BitWriter,
   elem : AsnType,
@@ -1113,8 +1693,11 @@ fn encode_sequence_of(
   val : PerValue,
   depth : Int32,
   path : String,
+  is_set_of : Bool,
 ) -> Unit raise {
-  let items = match val {
+  let label = if is_set_of { "SET OF" } else { "SEQUENCE OF" }
+  let prefix = if is_set_of { "SET_OF" } else { "SEQ_OF" }
+  let raw_items = match val {
     SeqOfVal(xs) => xs
     _ =>
       raise make_error(
@@ -1122,18 +1705,23 @@ fn encode_sequence_of(
         TypeMismatch,
         w.bit_length(),
         path,
-        "expected SEQUENCE OF array",
+        "expected \{label} array",
       )
   }
-  let n = items.length()
+  let n = raw_items.length()
   if n > ctx.budget.max_items {
     raise make_error(
       Budget,
       BudgetExceeded,
       w.bit_length(),
       path,
-      "SEQUENCE OF length \{n} exceeds max_items (\{ctx.budget.max_items})",
+      "\{label} length \{n} exceeds max_items (\{ctx.budget.max_items})",
     )
+  }
+  let items = if is_set_of {
+    canonical_sort_set_of_items(ctx, elem, raw_items, depth, path)
+  } else {
+    raw_items
   }
   let mut use_fragmented = false
   let len_start = w.bit_length()
@@ -1148,7 +1736,7 @@ fn encode_sequence_of(
           OutOfRange,
           w.bit_length(),
           path,
-          "SEQUENCE OF length \{n} outside SIZE (\{min}..\{max})",
+          "\{label} length \{n} outside SIZE (\{min}..\{max})",
         )
       }
       if !in_root || max >= 65536 {
@@ -1173,7 +1761,7 @@ fn encode_sequence_of(
           OutOfRange,
           w.bit_length(),
           path,
-          "SEQUENCE OF length \{n} below SIZE (\{min}..MAX)",
+          "\{label} length \{n} below SIZE (\{min}..MAX)",
         )
       }
       use_fragmented = true
@@ -1186,7 +1774,7 @@ fn encode_sequence_of(
         path,
         len_start,
         w.bit_length(),
-        "SEQ_OF_LEN",
+        "\{prefix}_LEN",
         "\{n} item(s)",
       )
     }
@@ -1213,7 +1801,7 @@ fn encode_sequence_of(
         path,
         fs,
         w.bit_length(),
-        "SEQ_OF_FRAG_HDR",
+        "\{prefix}_FRAG_HDR",
         "\{chunk} item(s)",
       )
       for i = 0; i < chunk; i = i + 1 {
@@ -1231,7 +1819,7 @@ fn encode_sequence_of(
     let tail = n - offset
     let ts = w.bit_length()
     write_length_determinant_small(w, tail, ctx.variant, path)
-    ctx.push_trace(path, ts, w.bit_length(), "SEQ_OF_LEN", "\{tail} item(s)")
+    ctx.push_trace(path, ts, w.bit_length(), "\{prefix}_LEN", "\{tail} item(s)")
     for i = 0; i < tail; i = i + 1 {
       encode_type(
         ctx,
@@ -1257,18 +1845,19 @@ fn encode_choice(
   path : String,
 ) -> Unit raise {
   let (alt_name, inner) = coerce_choice(val, path)
+  let sorted_root = sorted_choice_root(ctx.schema, root, exts, path)
   let start = w.bit_length()
-  for i = 0; i < root.length(); i = i + 1 {
-    if root[i].name == alt_name {
+  for i = 0; i < sorted_root.length(); i = i + 1 {
+    if sorted_root[i].name == alt_name {
       if extensible {
         w.write_bit(false, path~)
       }
-      if root.length() > 1 {
+      if sorted_root.length() > 1 {
         write_constrained_whole(
           w,
           i.to_int64(),
           0L,
-          (root.length() - 1).to_int64(),
+          (sorted_root.length() - 1).to_int64(),
           ctx.variant,
           path,
         )
@@ -1283,7 +1872,7 @@ fn encode_choice(
       encode_type(
         ctx,
         w,
-        root[i].alt_type,
+        sorted_root[i].alt_type,
         inner,
         depth + 1,
         "\{path}.\{alt_name}",

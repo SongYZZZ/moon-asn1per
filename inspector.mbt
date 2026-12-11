@@ -1,7 +1,8 @@
 ///|
 /// Validate a `Schema` for duplicate type names, duplicate field/alternative/enum names,
-/// invalid bounds (`lb > ub`), unknown `TypeRef` targets, invalid `FROM(...)` alphabets,
-/// and direct/indirect non-guarded infinite recursion cycles.
+/// duplicate canonical tags in `SET` / `CHOICE` roots, invalid bounds (`lb > ub`),
+/// unknown `TypeRef` targets, invalid `FROM(...)` alphabets, and direct/indirect
+/// non-guarded infinite recursion cycles.
 pub fn validate_schema(schema : Schema) -> Result[Unit, PerError] {
   try {
     validate_schema_inner(schema)
@@ -55,16 +56,16 @@ fn validate_schema_inner(schema : Schema) -> Unit raise {
       }
     }
   }
-  // Validate each type AST
-  for i = 0; i < schema.types.length(); i = i + 1 {
-    let td = schema.types[i]
-    validate_type(schema, td.body, td.name, 0)
-  }
-  // Check direct/unguarded recursive type cycles (where every branch unconditionally recurses)
+  // Check direct/unguarded recursive type cycles first before deep tag resolution
   for i = 0; i < schema.types.length(); i = i + 1 {
     let td = schema.types[i]
     let visiting : Array[String] = [td.name]
     check_unguarded_cycle(schema, td.body, visiting, td.name)
+  }
+  // Validate each type AST (including canonical tag distinctness on SET and CHOICE)
+  for i = 0; i < schema.types.length(); i = i + 1 {
+    let td = schema.types[i]
+    validate_type(schema, td.body, td.name, 0)
   }
 }
 
@@ -96,6 +97,57 @@ fn validate_size_constraint(sc : SizeConstraint, path : String) -> Unit raise {
 }
 
 ///|
+fn validate_seq_like_structure(
+  schema : Schema,
+  root : Array[SeqField],
+  extensible : Bool,
+  exts : Array[SeqExtension],
+  path : String,
+  depth : Int32,
+  label : String,
+) -> Unit raise {
+  if !extensible && exts.length() > 0 {
+    raise make_error(
+      SchemaValidate,
+      InvalidConstraint,
+      0,
+      path,
+      "\{label} has extension additions without extension marker '...'",
+    )
+  }
+  let seen : Array[String] = []
+  for i = 0; i < root.length(); i = i + 1 {
+    let f = root[i]
+    check_unique_name(seen, f.name, path, "\{label} field")
+    validate_type(schema, f.field_type, "\{path}.\{f.name}", depth + 1)
+  }
+  for i = 0; i < exts.length(); i = i + 1 {
+    match exts[i] {
+      Single(f) => {
+        check_unique_name(seen, f.name, path, "\{label} extension field")
+        validate_type(schema, f.field_type, "\{path}.\{f.name}", depth + 1)
+      }
+      Group(group) => {
+        if group.length() == 0 {
+          raise make_error(
+            SchemaValidate,
+            InvalidConstraint,
+            0,
+            path,
+            "empty \{label} extension group '[[ ]]'",
+          )
+        }
+        for j = 0; j < group.length(); j = j + 1 {
+          let f = group[j]
+          check_unique_name(seen, f.name, path, "\{label} group field")
+          validate_type(schema, f.field_type, "\{path}.\{f.name}", depth + 1)
+        }
+      }
+    }
+  }
+}
+
+///|
 fn validate_type(
   schema : Schema,
   ty : AsnType,
@@ -112,11 +164,37 @@ fn validate_type(
     )
   }
   match ty {
-    Boolean | Null => ()
+    Boolean
+    | Null
+    | Real(_)
+    | ObjectIdentifier
+    | RelativeOid
+    | OidIri
+    | RelativeOidIri
+    | External
+    | EmbeddedPdv
+    | CharacterString
+    | Time
+    | Date
+    | TimeOfDay
+    | DateTime
+    | Duration
+    | OpenType => ()
+    Tagged(tag, _, inner) => {
+      if tag.number < 0 {
+        raise make_error(
+          SchemaValidate,
+          InvalidConstraint,
+          0,
+          path,
+          "ASN.1 tag number cannot be negative (\{tag.number})",
+        )
+      }
+      validate_type(schema, inner, path, depth + 1)
+    }
     Integer(ic) =>
       match ic {
-        Unconstrained => ()
-        SemiConstrained(_, _) => ()
+        Unconstrained | SemiConstrained(_, _) => ()
         Constrained(lb, ub, _) =>
           if lb > ub {
             raise make_error(
@@ -183,74 +261,83 @@ fn validate_type(
       }
     }
     BitString(sc) => validate_size_constraint(sc, path)
+    BitStringNamed(named_bits, sc) => {
+      validate_size_constraint(sc, path)
+      let seen_names : Array[String] = []
+      let seen_pos : Array[Int64] = []
+      for i = 0; i < named_bits.length(); i = i + 1 {
+        let it = named_bits[i]
+        if it.value < 0L || it.value > 65535L {
+          raise make_error(
+            SchemaValidate,
+            InvalidConstraint,
+            0,
+            path,
+            "named bit '\{it.name}' position \{it.value} outside 0..65535",
+          )
+        }
+        for j = 0; j < seen_names.length(); j = j + 1 {
+          if seen_names[j] == it.name {
+            raise make_error(
+              SchemaValidate,
+              DuplicateField,
+              0,
+              path,
+              "duplicate BIT STRING named bit '\{it.name}'",
+            )
+          }
+          if seen_pos[j] == it.value {
+            raise make_error(
+              SchemaValidate,
+              DuplicateField,
+              0,
+              path,
+              "duplicate BIT STRING bit position \{it.value}",
+            )
+          }
+        }
+        seen_names.push(it.name)
+        seen_pos.push(it.value)
+      }
+    }
+    BitStringContaining(target, sc) => {
+      validate_size_constraint(sc, path)
+      validate_type(schema, target, "\{path}.<containing>", depth + 1)
+    }
     OctetString(sc) => validate_size_constraint(sc, path)
+    OctetStringContaining(target, sc) => {
+      validate_size_constraint(sc, path)
+      validate_type(schema, target, "\{path}.<containing>", depth + 1)
+    }
     RestrictedString(kind, sc, permitted) => {
       validate_size_constraint(sc, path)
-      match kind {
-        UTF8String =>
-          match permitted {
-            Some(_) =>
-              raise make_error(
-                SchemaValidate,
-                InvalidConstraint,
-                0,
-                path,
-                "FROM(...) permitted alphabet is not supported on UTF8String",
-              )
-            None => ()
-          }
-        _ => {
-          let _ = compute_effective_alphabet(kind, permitted, path)
+      if !kind.is_known_multiplier() {
+        match permitted {
+          Some(_) =>
+            raise make_error(
+              SchemaValidate,
+              InvalidConstraint,
+              0,
+              path,
+              "FROM(...) permitted alphabet is not supported on \{kind.to_string()}",
+            )
+          None => ()
         }
+      } else {
+        let _ = compute_effective_alphabet(kind, permitted, path)
       }
     }
-    Sequence(root, extensible, exts) => {
-      if !extensible && exts.length() > 0 {
-        raise make_error(
-          SchemaValidate,
-          InvalidConstraint,
-          0,
-          path,
-          "SEQUENCE has extension additions without extension marker '...'",
-        )
-      }
-      let seen : Array[String] = []
-      for i = 0; i < root.length(); i = i + 1 {
-        let f = root[i]
-        check_unique_name(seen, f.name, path, "SEQUENCE field")
-        validate_type(schema, f.field_type, "\{path}.\{f.name}", depth + 1)
-      }
-      for i = 0; i < exts.length(); i = i + 1 {
-        match exts[i] {
-          Single(f) => {
-            check_unique_name(seen, f.name, path, "SEQUENCE extension field")
-            validate_type(schema, f.field_type, "\{path}.\{f.name}", depth + 1)
-          }
-          Group(group) => {
-            if group.length() == 0 {
-              raise make_error(
-                SchemaValidate,
-                InvalidConstraint,
-                0,
-                path,
-                "empty SEQUENCE extension group '[[ ]]'",
-              )
-            }
-            for j = 0; j < group.length(); j = j + 1 {
-              let f = group[j]
-              check_unique_name(seen, f.name, path, "SEQUENCE group field")
-              validate_type(
-                schema,
-                f.field_type,
-                "\{path}.\{f.name}",
-                depth + 1,
-              )
-            }
-          }
-        }
-      }
+    Sequence(root, extensible, exts) =>
+      validate_seq_like_structure(
+        schema, root, extensible, exts, path, depth, "SEQUENCE",
+      )
+    Set(root, extensible, exts) => {
+      validate_seq_like_structure(
+        schema, root, extensible, exts, path, depth, "SET",
+      )
+      let _ = sorted_set_root(schema, root, exts, path)
     }
-    SequenceOf(elem, sc) => {
+    SequenceOf(elem, sc) | SetOf(elem, sc) => {
       validate_size_constraint(sc, path)
       validate_type(schema, elem, "\{path}[]", depth + 1)
     }
@@ -284,6 +371,7 @@ fn validate_type(
         check_unique_name(seen, a.name, path, "CHOICE extension alternative")
         validate_type(schema, a.alt_type, "\{path}.\{a.name}", depth + 1)
       }
+      let _ = sorted_choice_root(schema, root, exts, path)
     }
     TypeRef(target) =>
       match schema.find_type(target) {
@@ -343,6 +431,10 @@ fn check_unguarded_cycle(
   path : String,
 ) -> Unit raise {
   match ty {
+    Tagged(_, _, inner)
+    | BitStringContaining(inner, _)
+    | OctetStringContaining(inner, _) =>
+      check_unguarded_cycle(schema, inner, visiting, path)
     TypeRef(target) => {
       if contains_string(visiting, target) {
         raise make_error(
@@ -365,7 +457,7 @@ fn check_unguarded_cycle(
         None => ()
       }
     }
-    Sequence(root, _, _) =>
+    Sequence(root, _, _) | Set(root, _, _) =>
       for i = 0; i < root.length(); i = i + 1 {
         let f = root[i]
         if !f.has_presence_bit() {
@@ -377,7 +469,7 @@ fn check_unguarded_cycle(
           )
         }
       }
-    SequenceOf(elem, sc) => {
+    SequenceOf(elem, sc) | SetOf(elem, sc) => {
       let min_items = match sc {
         Unbounded => 0
         Bounded(min, _, _) => min
@@ -417,10 +509,91 @@ fn format_default_val(dv : DefaultVal) -> String {
   match dv {
     DefBool(b) => if b { "TRUE" } else { "FALSE" }
     DefInt(v) => v.to_string()
+    DefReal(r) =>
+      if r.is_pos_inf() {
+        "PLUS-INFINITY"
+      } else if r.is_neg_inf() {
+        "MINUS-INFINITY"
+      } else if r.is_nan() {
+        "NOT-A-NUMBER"
+      } else if is_negative_zero(r) {
+        "-0.0"
+      } else {
+        let s = r.to_string()
+        if !s.contains(".") && !s.contains("e") && !s.contains("E") {
+          "\{s}.0"
+        } else {
+          s
+        }
+      }
     DefString(s) => "\"\{s}\""
     DefIdent(id) => id
+    DefOid(oid) => {
+      let sb = StringBuilder()
+      sb.write_string("{ ")
+      for ch in oid {
+        if ch == '.' {
+          sb.write_char(' ')
+        } else {
+          sb.write_char(ch)
+        }
+      }
+      sb.write_string(" }")
+      sb.to_string()
+    }
+    DefBitString(bytes, bit_len) =>
+      "'\{bitstring_to_bin_string(bytes, bit_len)}'B"
+    DefOctetHex(bytes) => "'\{bytes_to_hex(bytes)}'H"
     DefNull => "NULL"
   }
+}
+
+///|
+fn format_seq_or_set(
+  kw : String,
+  root : Array[SeqField],
+  ext : Bool,
+  exts : Array[SeqExtension],
+  indent : Int32,
+) -> String {
+  let pad = repeat_spaces(indent)
+  let inner_pad = repeat_spaces(indent + 2)
+  let sb = StringBuilder()
+  sb.write_string("\{kw} {\n")
+  let parts : Array[String] = []
+  for i = 0; i < root.length(); i = i + 1 {
+    parts.push(format_seq_field(root[i], indent + 2))
+  }
+  if ext {
+    parts.push("\{inner_pad}...")
+    for i = 0; i < exts.length(); i = i + 1 {
+      match exts[i] {
+        Single(f) => parts.push(format_seq_field(f, indent + 2))
+        Group(group) => {
+          let gsb = StringBuilder()
+          gsb.write_string("\{inner_pad}[[\n")
+          for j = 0; j < group.length(); j = j + 1 {
+            gsb.write_string(format_seq_field(group[j], indent + 4))
+            if j + 1 < group.length() {
+              gsb.write_string(",")
+            }
+            gsb.write_string("\n")
+          }
+          gsb.write_string("\{inner_pad}]]")
+          parts.push(gsb.to_string())
+        }
+      }
+    }
+  }
+  for i = 0; i < parts.length(); i = i + 1 {
+    sb.write_string(parts[i])
+    if i + 1 < parts.length() {
+      sb.write_string(",")
+    }
+    sb.write_string("\n")
+  }
+  sb.write_string("\{pad}}")
+  sb.to_string()
 }
 
 ///|
@@ -431,6 +604,33 @@ pub fn format_asn_type(ty : AsnType, indent~ : Int32 = 0) -> String {
   match ty {
     Boolean => "BOOLEAN"
     Null => "NULL"
+    Real(base10) =>
+      if base10 {
+        "REAL (WITH COMPONENTS { ..., base (10) })"
+      } else {
+        "REAL"
+      }
+    ObjectIdentifier => "OBJECT IDENTIFIER"
+    RelativeOid => "RELATIVE-OID"
+    OidIri => "OID-IRI"
+    RelativeOidIri => "RELATIVE-OID-IRI"
+    External => "EXTERNAL"
+    EmbeddedPdv => "EMBEDDED PDV"
+    CharacterString => "CHARACTER STRING"
+    Time => "TIME"
+    Date => "DATE"
+    TimeOfDay => "TIME-OF-DAY"
+    DateTime => "DATE-TIME"
+    Duration => "DURATION"
+    OpenType => "OPEN_TYPE"
+    Tagged(tag, mode, inner) => {
+      let mode_s = match mode {
+        Some(ImplicitTags) => " IMPLICIT "
+        Some(ExplicitTags) => " EXPLICIT "
+        _ => " "
+      }
+      "\{tag.to_string()}\{mode_s}\{format_asn_type(inner, indent~)}"
+    }
     Integer(ic) =>
       match ic {
         Unconstrained => "INTEGER"
@@ -468,60 +668,59 @@ pub fn format_asn_type(ty : AsnType, indent~ : Int32 = 0) -> String {
       sb.to_string()
     }
     BitString(sc) => "BIT STRING\{format_size_constraint(sc)}"
+    BitStringNamed(named_bits, sc) => {
+      let sb = StringBuilder()
+      sb.write_string("BIT STRING { ")
+      for i = 0; i < named_bits.length(); i = i + 1 {
+        if i > 0 {
+          sb.write_string(", ")
+        }
+        sb.write_string("\{named_bits[i].name}(\{named_bits[i].value})")
+      }
+      sb.write_string(" }")
+      sb.write_string(format_size_constraint(sc))
+      sb.to_string()
+    }
+    BitStringContaining(target, sc) =>
+      "BIT STRING\{format_size_constraint(sc)} (CONTAINING \{format_asn_type(target, indent~)})"
     OctetString(sc) => "OCTET STRING\{format_size_constraint(sc)}"
+    OctetStringContaining(target, sc) =>
+      "OCTET STRING\{format_size_constraint(sc)} (CONTAINING \{format_asn_type(target, indent~)})"
     RestrictedString(kind, sc, permitted) => {
       let sb = StringBuilder()
       sb.write_string(kind.to_string())
       match permitted {
-        Some(alpha) => sb.write_string(" (FROM (\"\{alpha}\"))")
+        Some(alpha) => {
+          sb.write_string(" (FROM (\"")
+          for ch in alpha {
+            if ch == '"' {
+              sb.write_string("\"\"")
+            } else {
+              sb.write_char(ch)
+            }
+          }
+          sb.write_string("\"))")
+        }
         None => ()
       }
       sb.write_string(format_size_constraint(sc))
       sb.to_string()
     }
-    Sequence(root, ext, exts) => {
-      let sb = StringBuilder()
-      sb.write_string("SEQUENCE {\n")
-      let parts : Array[String] = []
-      for i = 0; i < root.length(); i = i + 1 {
-        parts.push(format_seq_field(root[i], indent + 2))
-      }
-      if ext {
-        parts.push("\{inner_pad}...")
-        for i = 0; i < exts.length(); i = i + 1 {
-          match exts[i] {
-            Single(f) => parts.push(format_seq_field(f, indent + 2))
-            Group(group) => {
-              let gsb = StringBuilder()
-              gsb.write_string("\{inner_pad}[[\n")
-              for j = 0; j < group.length(); j = j + 1 {
-                gsb.write_string(format_seq_field(group[j], indent + 4))
-                if j + 1 < group.length() {
-                  gsb.write_string(",")
-                }
-                gsb.write_string("\n")
-              }
-              gsb.write_string("\{inner_pad}]]")
-              parts.push(gsb.to_string())
-            }
-          }
-        }
-      }
-      for i = 0; i < parts.length(); i = i + 1 {
-        sb.write_string(parts[i])
-        if i + 1 < parts.length() {
-          sb.write_string(",")
-        }
-        sb.write_string("\n")
-      }
-      sb.write_string("\{pad}}")
-      sb.to_string()
-    }
+    Sequence(root, ext, exts) =>
+      format_seq_or_set("SEQUENCE", root, ext, exts, indent)
+    Set(root, ext, exts) => format_seq_or_set("SET", root, ext, exts, indent)
     SequenceOf(elem, sc) => {
       let elem_s = format_asn_type(elem, indent~)
       match sc {
         Unbounded => "SEQUENCE OF \{elem_s}"
         _ => "SEQUENCE\{format_size_constraint(sc)} OF \{elem_s}"
+      }
+    }
+    SetOf(elem, sc) => {
+      let elem_s = format_asn_type(elem, indent~)
+      match sc {
+        Unbounded => "SET OF \{elem_s}"
+        _ => "SET\{format_size_constraint(sc)} OF \{elem_s}"
       }
     }
     Choice(root, ext, exts) => {
@@ -583,7 +782,11 @@ fn repeat_spaces(n : Int32) -> String {
 /// Render an entire `Schema` into canonical ASN.1 module text.
 pub fn format_schema(schema : Schema) -> String {
   let sb = StringBuilder()
-  let tags = if schema.automatic_tags { " AUTOMATIC TAGS" } else { "" }
+  let tags = match schema.tagging_mode {
+    AutomaticTags => " AUTOMATIC TAGS"
+    ImplicitTags => " IMPLICIT TAGS"
+    ExplicitTags => ""
+  }
   sb.write_string("\{schema.module_name} DEFINITIONS\{tags} ::= BEGIN\n\n")
   for i = 0; i < schema.types.length(); i = i + 1 {
     let td = schema.types[i]

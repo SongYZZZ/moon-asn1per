@@ -100,7 +100,7 @@ pub fn diff_schemas(
           items.push(
             SchemaDiffItem::new(Breaking, t1.name, "type removed in v2 schema"),
           )
-        Some(t2_body) => diff_type(t1.body, t2_body, t1.name, items)
+        Some(t2_body) => diff_type(v1, v2, t1.body, t2_body, t1.name, items)
       }
     }
     for i = 0; i < v2.types.length(); i = i + 1 {
@@ -171,11 +171,13 @@ fn diff_int_constraint(
 
 ///|
 fn diff_seq_field(
+  s1 : Schema,
+  s2 : Schema,
   f1 : SeqField,
   f2 : SeqField,
   path : String,
   items : Array[SchemaDiffItem],
-) -> Unit {
+) -> Unit raise {
   if f1.name != f2.name {
     items.push(
       SchemaDiffItem::new(
@@ -194,18 +196,145 @@ fn diff_seq_field(
       ),
     )
   }
-  diff_type(f1.field_type, f2.field_type, "\{path}.\{f1.name}", items)
+  diff_type(s1, s2, f1.field_type, f2.field_type, "\{path}.\{f1.name}", items)
+}
+
+///|
+fn diff_seq_like(
+  s1 : Schema,
+  s2 : Schema,
+  r1 : Array[SeqField],
+  e1 : Bool,
+  x1 : Array[SeqExtension],
+  r2 : Array[SeqField],
+  e2 : Bool,
+  x2 : Array[SeqExtension],
+  path : String,
+  label : String,
+  items : Array[SchemaDiffItem],
+) -> Unit raise {
+  if e1 != e2 {
+    items.push(
+      SchemaDiffItem::new(
+        Breaking,
+        path,
+        "\{label} extensibility marker '...' toggled (changes 1-bit extension header)",
+      ),
+    )
+  }
+  if r1.length() != r2.length() {
+    items.push(
+      SchemaDiffItem::new(
+        Breaking,
+        path,
+        "\{label} root field count changed (\{r1.length()} -> \{r2.length()})",
+      ),
+    )
+  } else {
+    for i = 0; i < r1.length(); i = i + 1 {
+      diff_seq_field(s1, s2, r1[i], r2[i], path, items)
+    }
+  }
+  if x2.length() < x1.length() {
+    items.push(
+      SchemaDiffItem::new(
+        Breaking,
+        path,
+        "\{label} removed extension addition(s) (\{x1.length()} -> \{x2.length()})",
+      ),
+    )
+  } else {
+    for i = 0; i < x1.length(); i = i + 1 {
+      match (x1[i], x2[i]) {
+        (Single(f1), Single(f2)) => diff_seq_field(s1, s2, f1, f2, path, items)
+        (Group(g1), Group(g2)) =>
+          if g1.length() != g2.length() {
+            items.push(
+              SchemaDiffItem::new(
+                Breaking,
+                "\{path}.[[ext_\{i}]]",
+                "extension group field count changed (\{g1.length()} -> \{g2.length()})",
+              ),
+            )
+          } else {
+            for j = 0; j < g1.length(); j = j + 1 {
+              diff_seq_field(
+                s1,
+                s2,
+                g1[j],
+                g2[j],
+                "\{path}.[[ext_\{i}]]",
+                items,
+              )
+            }
+          }
+        _ =>
+          items.push(
+            SchemaDiffItem::new(
+              Breaking,
+              "\{path}.ext_\{i}",
+              "extension addition kind changed between Single and Group",
+            ),
+          )
+      }
+    }
+    if x2.length() > x1.length() && e1 && e2 {
+      items.push(
+        SchemaDiffItem::new(
+          Compatible,
+          path,
+          "\{label} appended \{x2.length() - x1.length()} forward-compatible Open Type extension(s)",
+        ),
+      )
+    }
+  }
+}
+
+///|
+fn strip_outer_tag(ty : AsnType) -> AsnType {
+  match ty {
+    Tagged(_, _, inner) => strip_outer_tag(inner)
+    _ => ty
+  }
 }
 
 ///|
 fn diff_type(
-  t1 : AsnType,
-  t2 : AsnType,
+  s1 : Schema,
+  s2 : Schema,
+  raw_t1 : AsnType,
+  raw_t2 : AsnType,
   path : String,
   items : Array[SchemaDiffItem],
-) -> Unit {
+) -> Unit raise {
+  let t1 = strip_outer_tag(raw_t1)
+  let t2 = strip_outer_tag(raw_t2)
   match (t1, t2) {
-    (Boolean, Boolean) | (Null, Null) => ()
+    (Boolean, Boolean)
+    | (Null, Null)
+    | (ObjectIdentifier, ObjectIdentifier)
+    | (RelativeOid, RelativeOid)
+    | (OidIri, OidIri)
+    | (RelativeOidIri, RelativeOidIri)
+    | (External, External)
+    | (EmbeddedPdv, EmbeddedPdv)
+    | (CharacterString, CharacterString)
+    | (Time, Time)
+    | (Date, Date)
+    | (TimeOfDay, TimeOfDay)
+    | (DateTime, DateTime)
+    | (Duration, Duration)
+    | (OpenType, OpenType) => ()
+    (Real(b1), Real(b2)) =>
+      if b1 != b2 {
+        items.push(
+          SchemaDiffItem::new(
+            Breaking,
+            path,
+            "REAL base-10 vs binary representation constraint changed",
+          ),
+        )
+      }
     (TypeRef(a), TypeRef(b)) =>
       if a != b {
         items.push(
@@ -217,9 +346,19 @@ fn diff_type(
         )
       }
     (Integer(c1), Integer(c2)) => diff_int_constraint(c1, c2, path, items)
-    (BitString(s1), BitString(s2)) => diff_size(s1, s2, path, items)
-    (OctetString(s1), OctetString(s2)) => diff_size(s1, s2, path, items)
-    (RestrictedString(k1, s1, p1), RestrictedString(k2, s2, p2)) =>
+    (BitString(sc1), BitString(sc2))
+    | (BitStringNamed(_, sc1), BitStringNamed(_, sc2)) =>
+      diff_size(sc1, sc2, path, items)
+    (BitStringContaining(inner1, sc1), BitStringContaining(inner2, sc2)) => {
+      diff_size(sc1, sc2, path, items)
+      diff_type(s1, s2, inner1, inner2, "\{path}.<containing>", items)
+    }
+    (OctetString(sc1), OctetString(sc2)) => diff_size(sc1, sc2, path, items)
+    (OctetStringContaining(inner1, sc1), OctetStringContaining(inner2, sc2)) => {
+      diff_size(sc1, sc2, path, items)
+      diff_type(s1, s2, inner1, inner2, "\{path}.<containing>", items)
+    }
+    (RestrictedString(k1, sc1, p1), RestrictedString(k2, sc2, p2)) =>
       if k1.to_string() != k2.to_string() {
         items.push(
           SchemaDiffItem::new(
@@ -229,7 +368,7 @@ fn diff_type(
           ),
         )
       } else {
-        diff_size(s1, s2, path, items)
+        diff_size(sc1, sc2, path, items)
         if p1 != p2 {
           items.push(
             SchemaDiffItem::new(
@@ -291,79 +430,17 @@ fn diff_type(
         )
       }
     }
-    (SequenceOf(el1, s1), SequenceOf(el2, s2)) => {
-      diff_size(s1, s2, path, items)
-      diff_type(el1, el2, "\{path}[]", items)
+    (SequenceOf(el1, sc1), SequenceOf(el2, sc2))
+    | (SetOf(el1, sc1), SetOf(el2, sc2)) => {
+      diff_size(sc1, sc2, path, items)
+      diff_type(s1, s2, el1, el2, "\{path}[]", items)
     }
-    (Sequence(r1, e1, x1), Sequence(r2, e2, x2)) => {
-      if e1 != e2 {
-        items.push(
-          SchemaDiffItem::new(
-            Breaking,
-            path,
-            "SEQUENCE extensibility marker '...' toggled (changes 1-bit extension header)",
-          ),
-        )
-      }
-      if r1.length() != r2.length() {
-        items.push(
-          SchemaDiffItem::new(
-            Breaking,
-            path,
-            "SEQUENCE root field count changed (\{r1.length()} -> \{r2.length()})",
-          ),
-        )
-      } else {
-        for i = 0; i < r1.length(); i = i + 1 {
-          diff_seq_field(r1[i], r2[i], path, items)
-        }
-      }
-      if x2.length() < x1.length() {
-        items.push(
-          SchemaDiffItem::new(
-            Breaking,
-            path,
-            "SEQUENCE removed extension addition(s) (\{x1.length()} -> \{x2.length()})",
-          ),
-        )
-      } else {
-        for i = 0; i < x1.length(); i = i + 1 {
-          match (x1[i], x2[i]) {
-            (Single(f1), Single(f2)) => diff_seq_field(f1, f2, path, items)
-            (Group(g1), Group(g2)) =>
-              if g1.length() != g2.length() {
-                items.push(
-                  SchemaDiffItem::new(
-                    Breaking,
-                    "\{path}.[[ext_\{i}]]",
-                    "extension group field count changed (\{g1.length()} -> \{g2.length()})",
-                  ),
-                )
-              } else {
-                for j = 0; j < g1.length(); j = j + 1 {
-                  diff_seq_field(g1[j], g2[j], "\{path}.[[ext_\{i}]]", items)
-                }
-              }
-            _ =>
-              items.push(
-                SchemaDiffItem::new(
-                  Breaking,
-                  "\{path}.ext_\{i}",
-                  "extension addition kind changed between Single and Group",
-                ),
-              )
-          }
-        }
-        if x2.length() > x1.length() && e1 && e2 {
-          items.push(
-            SchemaDiffItem::new(
-              Compatible,
-              path,
-              "SEQUENCE appended \{x2.length() - x1.length()} forward-compatible Open Type extension(s)",
-            ),
-          )
-        }
-      }
+    (Sequence(r1, e1, x1), Sequence(r2, e2, x2)) =>
+      diff_seq_like(s1, s2, r1, e1, x1, r2, e2, x2, path, "SEQUENCE", items)
+    (Set(r1, e1, x1), Set(r2, e2, x2)) => {
+      let sr1 = sorted_set_root(s1, r1, x1, path)
+      let sr2 = sorted_set_root(s2, r2, x2, path)
+      diff_seq_like(s1, s2, sr1, e1, x1, sr2, e2, x2, path, "SET", items)
     }
     (Choice(r1, e1, x1), Choice(r2, e2, x2)) => {
       if e1 != e2 {
@@ -375,20 +452,24 @@ fn diff_type(
           ),
         )
       }
-      if r1.length() != r2.length() {
+      let sr1 = sorted_choice_root(s1, r1, x1, path)
+      let sr2 = sorted_choice_root(s2, r2, x2, path)
+      if sr1.length() != sr2.length() {
         items.push(
           SchemaDiffItem::new(
             Breaking,
             path,
-            "CHOICE root alternative count changed (\{r1.length()} -> \{r2.length()})",
+            "CHOICE root alternative count changed (\{sr1.length()} -> \{sr2.length()})",
           ),
         )
       } else {
-        for i = 0; i < r1.length(); i = i + 1 {
+        for i = 0; i < sr1.length(); i = i + 1 {
           diff_type(
-            r1[i].alt_type,
-            r2[i].alt_type,
-            "\{path}.\{r1[i].name}",
+            s1,
+            s2,
+            sr1[i].alt_type,
+            sr2[i].alt_type,
+            "\{path}.\{sr1[i].name}",
             items,
           )
         }
@@ -404,6 +485,8 @@ fn diff_type(
       } else {
         for i = 0; i < x1.length(); i = i + 1 {
           diff_type(
+            s1,
+            s2,
             x1[i].alt_type,
             x2[i].alt_type,
             "\{path}.\{x1[i].name}",

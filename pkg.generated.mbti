@@ -2,6 +2,12 @@
 package "SongYZZZ/moon-asn1per"
 
 // Values
+pub fn associated_character_string_type() -> AsnType
+
+pub fn associated_embedded_pdv_type() -> AsnType
+
+pub fn associated_external_type() -> AsnType
+
 pub fn base_alphabet_codes(StringKind) -> Array[Int32]
 
 pub fn bin_string_to_bitstring(String, path? : String) -> Result[(Array[Byte], Int32), PerError]
@@ -10,9 +16,17 @@ pub fn bitstring_to_bin_string(Array[Byte], Int32) -> String
 
 pub fn bytes_to_hex(Array[Byte]) -> String
 
+pub fn canonical_tag_of_type(Schema, AsnType, Int32, String) -> AsnTag raise
+
 pub fn check_budget(CodecBudget) -> Result[Unit, PerError]
 
+pub fn choice_uses_automatic_tags(Schema, Array[ChoiceAlt], Array[ChoiceAlt]) -> Bool
+
 pub fn compute_effective_alphabet(StringKind, String?, String) -> EffectiveAlphabet raise
+
+pub fn decode_oid_octets(Array[Byte], Int32, String) -> String raise
+
+pub fn decode_open_type_value(Schema, String, PerValue, PerVariant, CodecBudget) -> Result[PerValue, PerError]
 
 pub fn decode_per(Schema, String, Array[Byte], PerVariant, CodecBudget) -> Result[PerValue, PerError]
 
@@ -20,17 +34,35 @@ pub fn decode_per_to_json(Schema, String, Array[Byte], PerVariant, CodecBudget) 
 
 pub fn decode_per_with_trace(Schema, String, Array[Byte], PerVariant, CodecBudget) -> Result[DecodeResult, PerError]
 
+pub fn decode_real_octets(Array[Byte], Bool, Int32, String) -> Double raise
+
+pub fn decode_relative_oid_octets(Array[Byte], Int32, String) -> String raise
+
 pub fn decode_twos_complement(Array[Byte], Int32, String) -> Int64 raise
 
 pub fn diff_schemas(Schema, Schema) -> Result[SchemaDiffReport, PerError]
 
 pub fn encode_json_per(Schema, String, String, PerVariant, CodecBudget) -> Result[EncodeResult, PerError]
 
+pub fn encode_oid_octets(String, PerErrorStage, Int32, String) -> (String, Array[Byte]) raise
+
+pub fn encode_open_type_value(Schema, String, PerValue, PerVariant, CodecBudget) -> Result[PerValue, PerError]
+
 pub fn encode_per(Schema, String, PerValue, PerVariant, CodecBudget) -> Result[Array[Byte], PerError]
 
 pub fn encode_per_with_trace(Schema, String, PerValue, PerVariant, CodecBudget) -> Result[EncodeResult, PerError]
 
+pub fn encode_real_binary_octets(Double) -> Array[Byte]
+
+pub fn encode_real_decimal_octets(Double) -> Array[Byte]
+
+pub fn encode_relative_oid_octets(String, PerErrorStage, Int32, String) -> (String, Array[Byte]) raise
+
 pub fn encode_twos_complement(Int64) -> Array[Byte]
+
+pub fn format_asn1_date(Int64, Int32, Int32) -> String
+
+pub fn format_asn1_time_of_day(Int32, Int32, Int32) -> String
 
 pub fn format_asn_type(AsnType, indent? : Int32) -> String
 
@@ -40,7 +72,11 @@ pub fn format_trace_json(Array[BitTraceEntry]) -> String
 
 pub fn format_trace_table(Array[BitTraceEntry]) -> String
 
+pub fn has_outer_tag(AsnType) -> Bool
+
 pub fn hex_to_bytes(String) -> Result[Array[Byte], PerError]
+
+pub fn is_negative_zero(Double) -> Bool
 
 pub fn json_escape_string(String) -> String
 
@@ -48,11 +84,21 @@ pub fn library_version() -> String
 
 pub fn min_unsigned_octets(UInt64) -> Int32
 
+pub fn normalize_named_bitstring(Array[Byte], Int32, SizeConstraint) -> (Array[Byte], Int32)
+
+pub fn parse_asn1_date(String, PerErrorStage, Int32, String) -> (Int64, Int32, Int32) raise
+
+pub fn parse_asn1_date_time(String, PerErrorStage, Int32, String) -> ((Int64, Int32, Int32), (Int32, Int32, Int32)) raise
+
 pub fn parse_asn1_module(String) -> Result[Schema, PerError]
 
 pub fn parse_asn1_module_unchecked(String) -> Result[Schema, PerError]
 
+pub fn parse_asn1_time_of_day(String, PerErrorStage, Int32, String) -> (Int32, Int32, Int32) raise
+
 pub fn parse_json_value(String) -> Result[PerValue, PerError]
+
+pub fn parse_real_string(String, PerErrorStage, Int32, String) -> Double raise
 
 pub fn parse_variant(String) -> Result[PerVariant, PerError]
 
@@ -72,17 +118,37 @@ pub fn read_semi_constrained_whole(BitReader, Int64, PerVariant, Bool, String) -
 
 pub fn read_unconstrained_whole(BitReader, PerVariant, Bool, String) -> Int64 raise
 
+pub fn real_nan() -> Double
+
+pub fn real_neg_inf() -> Double
+
+pub fn real_neg_zero() -> Double
+
+pub fn real_pos_inf() -> Double
+
+pub fn real_pos_zero() -> Double
+
+pub fn real_values_equal(Double, Double) -> Bool
+
 pub fn run_cli(Array[String]) -> String
 
 pub fn same_bytes(Array[Byte], Array[Byte]) -> Bool
+
+pub fn set_uses_automatic_tags(Schema, Array[SeqField], Array[SeqExtension]) -> Bool
+
+pub fn sorted_choice_root(Schema, Array[ChoiceAlt], Array[ChoiceAlt], String) -> Array[ChoiceAlt] raise
 
 pub fn sorted_codes_contains(Array[Int32], Int32) -> Bool
 
 pub fn sorted_codes_index(Array[Int32], Int32) -> Int32
 
+pub fn sorted_set_root(Schema, Array[SeqField], Array[SeqExtension], String) -> Array[SeqField] raise
+
 pub fn strip_program_name(Array[String]) -> Array[String]
 
 pub fn u64_bit_length(UInt64) -> Int32
+
+pub fn validate_iri_syntax(String, Bool, PerErrorStage, Int32, String) -> Unit raise
 
 pub fn validate_schema(Schema) -> Result[Unit, PerError]
 
@@ -91,6 +157,10 @@ pub fn validate_value(Schema, String, PerValue, CodecBudget) -> Result[Unit, Per
 pub fn value_to_json(PerValue) -> String
 
 pub fn variant_aper() -> PerVariant
+
+pub fn variant_caper() -> PerVariant
+
+pub fn variant_cuper() -> PerVariant
 
 pub fn variant_uper() -> PerVariant
 
@@ -124,17 +194,46 @@ pub fn PerError::stage(Self) -> PerErrorStage
 pub fn PerError::to_display(Self) -> String
 
 // Types and methods
+pub struct AsnTag {
+  tag_class : TagClass
+  number : Int32
+}
+pub fn AsnTag::compare(Self, Self) -> Int32
+pub fn AsnTag::equal(Self, Self) -> Bool
+pub fn AsnTag::new(TagClass, Int32) -> Self
+pub fn AsnTag::to_string(Self) -> String
+
 pub(all) enum AsnType {
   Boolean
   Null
   Integer(IntConstraint)
+  Real(Bool)
   Enumerated(Array[EnumItem], Bool, Array[EnumItem])
   BitString(SizeConstraint)
+  BitStringNamed(Array[EnumItem], SizeConstraint)
+  BitStringContaining(AsnType, SizeConstraint)
   OctetString(SizeConstraint)
+  OctetStringContaining(AsnType, SizeConstraint)
   RestrictedString(StringKind, SizeConstraint, String?)
+  ObjectIdentifier
+  RelativeOid
+  OidIri
+  RelativeOidIri
   Sequence(Array[SeqField], Bool, Array[SeqExtension])
   SequenceOf(AsnType, SizeConstraint)
+  Set(Array[SeqField], Bool, Array[SeqExtension])
+  SetOf(AsnType, SizeConstraint)
   Choice(Array[ChoiceAlt], Bool, Array[ChoiceAlt])
+  External
+  EmbeddedPdv
+  CharacterString
+  Time
+  Date
+  TimeOfDay
+  DateTime
+  Duration
+  OpenType
+  Tagged(AsnTag, TaggingMode?, AsnType)
   TypeRef(String)
 }
 
@@ -221,18 +320,24 @@ pub struct DecodeResult {
 pub(all) enum DefaultVal {
   DefBool(Bool)
   DefInt(Int64)
+  DefReal(Double)
   DefString(String)
   DefIdent(String)
+  DefOid(String)
+  DefBitString(Array[Byte], Int32)
+  DefOctetHex(Array[Byte])
   DefNull
 }
 
 pub struct EffectiveAlphabet {
   codes : Array[Int32]
+  range_max : Int32
   bits_uper : Int32
   bits_aper : Int32
   use_raw_code_uper : Bool
   use_raw_code_aper : Bool
 }
+pub fn EffectiveAlphabet::contains(Self, Int32) -> Bool
 
 pub struct EncodeResult {
   bytes : Array[Byte]
@@ -303,10 +408,12 @@ pub(all) enum PerValue {
   BoolVal(Bool)
   NullVal
   IntVal(Int64)
+  RealVal(Double)
   EnumVal(String)
   BitVal(Array[Byte], Int32)
   OctetVal(Array[Byte])
   StrVal(String)
+  OidVal(String)
   SeqVal(Array[NamedVal])
   SeqOfVal(Array[PerValue])
   ChoiceVal(String, PerValue)
@@ -315,16 +422,21 @@ pub(all) enum PerValue {
 pub(all) enum PerVariant {
   Uper
   Aper
+  CanonicalUper
+  CanonicalAper
 }
+pub fn PerVariant::is_aligned(Self) -> Bool
+pub fn PerVariant::is_canonical(Self) -> Bool
 pub fn PerVariant::to_string(Self) -> String
 
 pub struct Schema {
   module_name : String
   automatic_tags : Bool
+  tagging_mode : TaggingMode
   types : Array[TypeDef]
 }
 pub fn Schema::find_type(Self, String) -> AsnType?
-pub fn Schema::new(String, Array[TypeDef], automatic_tags? : Bool) -> Self
+pub fn Schema::new(String, Array[TypeDef], automatic_tags? : Bool, tagging_mode? : TaggingMode?) -> Self
 pub fn Schema::type_count(Self) -> Int32
 pub fn Schema::type_names(Self) -> Array[String]
 
@@ -369,11 +481,40 @@ pub(all) enum SizeConstraint {
 pub(all) enum StringKind {
   IA5String
   VisibleString
+  ISO646String
   NumericString
   PrintableString
+  BMPString
+  UniversalString
+  GeneralizedTime
+  UTCTime
   UTF8String
+  GeneralString
+  GraphicString
+  TeletexString
+  VideotexString
+  ObjectDescriptor
 }
+pub fn StringKind::is_known_multiplier(Self) -> Bool
+pub fn StringKind::is_visible_time(Self) -> Bool
 pub fn StringKind::to_string(Self) -> String
+pub fn StringKind::universal_tag_number(Self) -> Int32
+
+pub(all) enum TagClass {
+  Universal
+  Application
+  ContextSpecific
+  Private
+}
+pub fn TagClass::priority(Self) -> Int32
+pub fn TagClass::to_string(Self) -> String
+
+pub(all) enum TaggingMode {
+  AutomaticTags
+  ExplicitTags
+  ImplicitTags
+}
+pub fn TaggingMode::to_string(Self) -> String
 
 pub struct TypeDef {
   name : String

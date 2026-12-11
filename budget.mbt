@@ -153,41 +153,83 @@ pub fn check_budget(budget : CodecBudget) -> Result[Unit, PerError] {
 }
 
 ///|
-/// PER encoding variant: Unaligned PER (UPER) or Aligned PER (APER).
+/// PER encoding variant per ITU-T X.691 §10.1:
+/// - `Uper`: BASIC-PER UNALIGNED (`"uper"`)
+/// - `Aper`: BASIC-PER ALIGNED (`"aper"`)
+/// - `CanonicalUper`: CANONICAL-PER UNALIGNED (`"cuper"`)
+/// - `CanonicalAper`: CANONICAL-PER ALIGNED (`"caper"`)
 pub(all) enum PerVariant {
   Uper
   Aper
+  CanonicalUper
+  CanonicalAper
 }
 
 ///|
-/// Convert `PerVariant` to lowercase ASCII (`"uper"` or `"aper"`).
-pub fn PerVariant::to_string(self : PerVariant) -> String {
+/// Return true when the variant uses octet-aligned PER rules (`Aper` or `CanonicalAper`).
+pub fn PerVariant::is_aligned(self : PerVariant) -> Bool {
   match self {
-    Uper => "uper"
-    Aper => "aper"
+    Aper | CanonicalAper => true
+    Uper | CanonicalUper => false
   }
 }
 
 ///|
-/// Return the Unaligned PER (UPER) variant value for external callers.
+/// Return true when the variant enforces CANONICAL-PER rules (`CanonicalUper` or `CanonicalAper`).
+pub fn PerVariant::is_canonical(self : PerVariant) -> Bool {
+  match self {
+    CanonicalUper | CanonicalAper => true
+    Uper | Aper => false
+  }
+}
+
+///|
+/// Convert `PerVariant` to lowercase ASCII (`"uper"`, `"aper"`, `"cuper"`, or `"caper"`).
+pub fn PerVariant::to_string(self : PerVariant) -> String {
+  match self {
+    Uper => "uper"
+    Aper => "aper"
+    CanonicalUper => "cuper"
+    CanonicalAper => "caper"
+  }
+}
+
+///|
+/// Return the Basic Unaligned PER (UPER) variant value for external callers.
 pub fn variant_uper() -> PerVariant {
   Uper
 }
 
 ///|
-/// Return the Aligned PER (APER) variant value for external callers.
+/// Return the Basic Aligned PER (APER) variant value for external callers.
 pub fn variant_aper() -> PerVariant {
   Aper
 }
 
 ///|
-/// Parse variant name (`"uper"` or `"aper"`, case-insensitive).
+/// Return the Canonical Unaligned PER (CUPER) variant value for external callers.
+pub fn variant_cuper() -> PerVariant {
+  CanonicalUper
+}
+
+///|
+/// Return the Canonical Aligned PER (CAPER) variant value for external callers.
+pub fn variant_caper() -> PerVariant {
+  CanonicalAper
+}
+
+///|
+/// Parse variant name (`"uper"`, `"aper"`, `"cuper"`, `"caper"`, or `"basic-*"`/`"canonical-*"`, case-insensitive).
 pub fn parse_variant(name : String) -> Result[PerVariant, PerError] {
   let lower = name.to_lower()
-  if lower == "uper" {
+  if lower == "uper" || lower == "basic-uper" {
     Ok(Uper)
-  } else if lower == "aper" {
+  } else if lower == "aper" || lower == "basic-aper" {
     Ok(Aper)
+  } else if lower == "cuper" || lower == "canonical-uper" {
+    Ok(CanonicalUper)
+  } else if lower == "caper" || lower == "canonical-aper" {
+    Ok(CanonicalAper)
   } else {
     Err(
       make_error(
@@ -195,7 +237,7 @@ pub fn parse_variant(name : String) -> Result[PerVariant, PerError] {
         UnsupportedFeature,
         0,
         "",
-        "unknown PER variant '\{name}', expected 'uper' or 'aper'",
+        "unknown PER variant '\{name}', expected 'uper', 'aper', 'cuper', or 'caper'",
       ),
     )
   }

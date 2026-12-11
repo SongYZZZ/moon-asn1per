@@ -1,6 +1,6 @@
 name = "SongYZZZ/moon-asn1per"
 
-version = "0.2.0"
+version = "0.3.0"
 
 readme = "README.md"
 
@@ -12,6 +12,6 @@ keywords = [ "asn1", "per", "uper", "aper", "x691", "codec", "v2x", "telecom" ]
 
 preferred_target = "wasm-gc"
 
-description = "Pure MoonBit ITU-T X.691 ASN.1 Packed Encoding Rules (UPER & APER) schema runtime, .asn subset parser, bit-level codec, bit-offset tracer, JSON bridge, and CLI"
+description = "Pure MoonBit ITU-T X.691 (ISO/IEC 8825-2) ASN.1 Packed Encoding Rules (Basic & Canonical UPER/APER) runtime, ASN.1 parser, bit-offset tracer, JSON bridge, and CLI"
 
 warnings = "-result_error_return-test_unqualified_package"

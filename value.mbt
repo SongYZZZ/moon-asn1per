@@ -1,5 +1,5 @@
 ///|
-/// Named field entry inside a `SEQUENCE` value (`SeqVal`).
+/// Named field entry inside a `SEQUENCE` or `SET` value (`SeqVal`).
 pub struct NamedVal {
   name : String
   val : PerValue
@@ -12,18 +12,32 @@ pub fn NamedVal::new(name : String, val : PerValue) -> NamedVal {
 }
 
 ///|
-/// Typed ASN.1 runtime value DOM.
+/// Typed ASN.1 runtime value DOM covering all ITU-T X.680 / X.691 data types.
 pub(all) enum PerValue {
   BoolVal(Bool)
   NullVal
   IntVal(Int64)
+  RealVal(Double)
   EnumVal(String)
   BitVal(Array[Byte], Int32) // (MSB-first packed bytes, exact bit length)
   OctetVal(Array[Byte])
   StrVal(String)
+  OidVal(String) // canonical dotted arc string for OBJECT IDENTIFIER / RELATIVE-OID
   SeqVal(Array[NamedVal])
   SeqOfVal(Array[PerValue])
   ChoiceVal(String, PerValue)
+}
+
+///|
+/// Exact IEEE-754 value equality (treating `NaN == NaN` as true and distinguishing `-0.0` from `+0.0`).
+pub fn real_values_equal(x : Double, y : Double) -> Bool {
+  if x.is_nan() && y.is_nan() {
+    true
+  } else if x == 0.0 && y == 0.0 {
+    x.reinterpret_as_uint64() >> 63 == y.reinterpret_as_uint64() >> 63
+  } else {
+    x == y
+  }
 }
 
 ///|
@@ -33,8 +47,12 @@ pub fn per_value_equal(a : PerValue, b : PerValue) -> Bool {
     (BoolVal(x), BoolVal(y)) => x == y
     (NullVal, NullVal) => true
     (IntVal(x), IntVal(y)) => x == y
+    (RealVal(x), RealVal(y)) => real_values_equal(x, y)
     (EnumVal(x), EnumVal(y)) => x == y
     (StrVal(x), StrVal(y)) => x == y
+    (OidVal(x), OidVal(y)) => x == y
+    (OidVal(x), StrVal(y)) => x == y
+    (StrVal(x), OidVal(y)) => x == y
     (OctetVal(xs), OctetVal(ys)) => same_bytes(xs, ys)
     (BitVal(xb, xl), BitVal(yb, yl)) =>
       if xl != yl {
@@ -176,11 +194,32 @@ fn bin_string_to_bitstring_inner(
 }
 
 ///|
-/// Serialize a `PerValue` into canonical JER-style JSON.
+/// Serialize a `PerValue` into canonical JER-style RFC 8259 JSON.
 pub fn value_to_json(val : PerValue) -> String {
   let sb = StringBuilder()
   write_value_json(sb, val)
   sb.to_string()
+}
+
+///|
+fn write_real_json(sb : StringBuilder, v : Double) -> Unit {
+  if v.is_nan() {
+    sb.write_string("\"NaN\"")
+  } else if v.is_pos_inf() {
+    sb.write_string("\"INF\"")
+  } else if v.is_neg_inf() {
+    sb.write_string("\"-INF\"")
+  } else if is_negative_zero(v) {
+    sb.write_string("\"-0.0\"")
+  } else {
+    let s = v.to_string()
+    if !s.contains(".") && !s.contains("e") && !s.contains("E") {
+      sb.write_string(s)
+      sb.write_string(".0")
+    } else {
+      sb.write_string(s)
+    }
+  }
 }
 
 ///|
@@ -189,8 +228,10 @@ fn write_value_json(sb : StringBuilder, val : PerValue) -> Unit {
     BoolVal(b) => sb.write_string(if b { "true" } else { "false" })
     NullVal => sb.write_string("null")
     IntVal(v) => sb.write_string(v.to_string())
+    RealVal(v) => write_real_json(sb, v)
     EnumVal(name) => sb.write_string(json_escape_string(name))
     StrVal(s) => sb.write_string(json_escape_string(s))
+    OidVal(oid) => sb.write_string(json_escape_string(oid))
     OctetVal(bytes) => sb.write_string(json_escape_string(bytes_to_hex(bytes)))
     BitVal(bytes, bit_len) =>
       if bit_len <= 1024 {
@@ -236,8 +277,9 @@ fn write_value_json(sb : StringBuilder, val : PerValue) -> Unit {
 
 ///|
 /// Strict JSON parser producing a generic `PerValue` tree (objects become `SeqVal`,
-/// strings become `StrVal`, integers become `IntVal`, arrays become `SeqOfVal`).
-/// Rejects trailing garbage, floating-point numbers, duplicate object keys, and deep nesting (> 64).
+/// strings become `StrVal`, exact integers become `IntVal`, floating-point numbers become `RealVal`,
+/// arrays become `SeqOfVal`). Rejects trailing garbage, leading zeros, duplicate object keys,
+/// and deep nesting (> 64).
 pub fn parse_json_value(json : String) -> Result[PerValue, PerError] {
   try {
     let chars : Array[Char] = []
@@ -318,8 +360,19 @@ fn JsonParser::parse_val(self : JsonParser, depth : Int32) -> PerValue raise {
   } else if ch == 'n' {
     self.expect_literal("null")
     NullVal
+  } else if ch == 'I' {
+    self.expect_literal("Infinity")
+    RealVal(real_pos_inf())
+  } else if ch == 'N' {
+    self.expect_literal("NaN")
+    RealVal(real_nan())
+  } else if ch == '-' &&
+    self.pos + 1 < self.chars.length() &&
+    self.chars[self.pos + 1] == 'I' {
+    self.expect_literal("-Infinity")
+    RealVal(real_neg_inf())
   } else if ch == '-' || is_ascii_digit(ch) {
-    IntVal(self.parse_int())
+    self.parse_number()
   } else {
     raise make_error(
       JsonParse,
@@ -349,14 +402,16 @@ fn JsonParser::expect_literal(self : JsonParser, lit : String) -> Unit raise {
 }
 
 ///|
-fn JsonParser::parse_int(self : JsonParser) -> Int64 raise {
+fn JsonParser::parse_number(self : JsonParser) -> PerValue raise {
   let start = self.pos
+  let sb = StringBuilder()
   let negative = self.chars[self.pos] == '-'
   if negative {
+    sb.write_char('-')
     self.pos = self.pos + 1
   }
   if self.pos >= self.chars.length() || !is_ascii_digit(self.chars[self.pos]) {
-    raise make_error(JsonParse, SyntaxError, start, "", "invalid JSON integer")
+    raise make_error(JsonParse, SyntaxError, start, "", "invalid JSON number")
   }
   // Reject leading zeros like `01` per RFC 8259
   if self.chars[self.pos] == '0' &&
@@ -367,60 +422,119 @@ fn JsonParser::parse_int(self : JsonParser) -> Int64 raise {
       SyntaxError,
       start,
       "",
-      "JSON integer cannot have leading zeros",
+      "JSON number cannot have leading zeros",
     )
   }
-  let mut acc : UInt64 = 0UL
+  let int_start = self.pos
   while self.pos < self.chars.length() && is_ascii_digit(self.chars[self.pos]) {
-    let d = (self.chars[self.pos].to_int() - '0'.to_int()).to_uint64()
-    if acc > (0x8000000000000000UL - d) / 10UL {
-      raise make_error(
-        JsonParse,
-        IntegerOverflow,
-        start,
-        "",
-        "JSON integer overflows Int64",
-      )
-    }
-    acc = acc * 10UL + d
+    sb.write_char(self.chars[self.pos])
     self.pos = self.pos + 1
   }
-  if self.pos < self.chars.length() {
-    let nxt = self.chars[self.pos]
-    if nxt == '.' || nxt == 'e' || nxt == 'E' {
+  let int_end = self.pos
+  let mut is_float = false
+  if self.pos < self.chars.length() && self.chars[self.pos] == '.' {
+    is_float = true
+    sb.write_char('.')
+    self.pos = self.pos + 1
+    if self.pos >= self.chars.length() || !is_ascii_digit(self.chars[self.pos]) {
       raise make_error(
         JsonParse,
-        TypeMismatch,
+        SyntaxError,
         self.pos,
         "",
-        "floating-point JSON numbers are not supported for ASN.1 INTEGER",
+        "expected digit after '.' in JSON number",
       )
     }
+    while self.pos < self.chars.length() && is_ascii_digit(self.chars[self.pos]) {
+      sb.write_char(self.chars[self.pos])
+      self.pos = self.pos + 1
+    }
   }
-  if negative {
-    if acc == 0x8000000000000000UL {
-      0x8000000000000000UL.reinterpret_as_int64()
+  if self.pos < self.chars.length() &&
+    (self.chars[self.pos] == 'e' || self.chars[self.pos] == 'E') {
+    is_float = true
+    sb.write_char(self.chars[self.pos])
+    self.pos = self.pos + 1
+    if self.pos < self.chars.length() &&
+      (self.chars[self.pos] == '+' || self.chars[self.pos] == '-') {
+      sb.write_char(self.chars[self.pos])
+      self.pos = self.pos + 1
+    }
+    if self.pos >= self.chars.length() || !is_ascii_digit(self.chars[self.pos]) {
+      raise make_error(
+        JsonParse,
+        SyntaxError,
+        self.pos,
+        "",
+        "expected exponent digits in JSON number",
+      )
+    }
+    while self.pos < self.chars.length() && is_ascii_digit(self.chars[self.pos]) {
+      sb.write_char(self.chars[self.pos])
+      self.pos = self.pos + 1
+    }
+  }
+  if !is_float {
+    if negative && int_end - int_start == 1 && self.chars[int_start] == '0' {
+      return RealVal(real_neg_zero())
+    }
+    let mut acc : UInt64 = 0UL
+    for i = int_start; i < int_end; i = i + 1 {
+      let d = (self.chars[i].to_int() - '0'.to_int()).to_uint64()
+      if acc > (0x8000000000000000UL - d) / 10UL {
+        raise make_error(
+          JsonParse,
+          IntegerOverflow,
+          start,
+          "",
+          "JSON integer overflows Int64",
+        )
+      }
+      acc = acc * 10UL + d
+    }
+    let v : Int64 = if negative {
+      if acc == 0x8000000000000000UL {
+        0x8000000000000000UL.reinterpret_as_int64()
+      } else if acc > 0x7FFFFFFFFFFFFFFFUL {
+        raise make_error(
+          JsonParse,
+          IntegerOverflow,
+          start,
+          "",
+          "negative JSON integer overflows Int64",
+        )
+      } else {
+        0L - acc.reinterpret_as_int64()
+      }
     } else if acc > 0x7FFFFFFFFFFFFFFFUL {
       raise make_error(
         JsonParse,
         IntegerOverflow,
         start,
         "",
-        "negative JSON integer overflows Int64",
+        "positive JSON integer overflows Int64",
       )
     } else {
-      0L - acc.reinterpret_as_int64()
+      acc.reinterpret_as_int64()
     }
-  } else if acc > 0x7FFFFFFFFFFFFFFFUL {
-    raise make_error(
-      JsonParse,
-      IntegerOverflow,
-      start,
-      "",
-      "positive JSON integer overflows Int64",
-    )
+    IntVal(v)
   } else {
-    acc.reinterpret_as_int64()
+    let raw = sb.to_string()
+    let d = @string.parse_double(raw) catch {
+      _ =>
+        raise make_error(
+          JsonParse,
+          SyntaxError,
+          start,
+          "",
+          "invalid JSON floating-point literal '\{raw}'",
+        )
+    }
+    if d == 0.0 && negative {
+      RealVal(real_neg_zero())
+    } else {
+      RealVal(d)
+    }
   }
 }
 
@@ -646,6 +760,71 @@ fn find_named_val(fields : Array[NamedVal], name : String) -> PerValue? {
 }
 
 ///|
+/// Coerce a `PerValue` (from API or JSON) into a `Double` for an ASN.1 `REAL` type.
+fn coerce_real(
+  val : PerValue,
+  stage : PerErrorStage,
+  offset : Int32,
+  path : String,
+) -> Double raise {
+  match val {
+    RealVal(d) => d
+    IntVal(i) => i.to_double()
+    StrVal(s) => parse_real_string(s, stage, offset, path)
+    _ =>
+      raise make_error(
+        stage,
+        TypeMismatch,
+        offset,
+        path,
+        "expected REAL value (number or special string 'INF'/'-INF'/'NaN'/'-0.0')",
+      )
+  }
+}
+
+///|
+/// Coerce a `PerValue` into an `OBJECT IDENTIFIER` string and its encoded VLQ content octets.
+fn coerce_oid(
+  val : PerValue,
+  stage : PerErrorStage,
+  offset : Int32,
+  path : String,
+) -> (String, Array[Byte]) raise {
+  match val {
+    OidVal(s) | StrVal(s) => encode_oid_octets(s, stage, offset, path)
+    _ =>
+      raise make_error(
+        stage,
+        TypeMismatch,
+        offset,
+        path,
+        "expected OBJECT IDENTIFIER string (e.g. '1.2.840.113549.1.1.11')",
+      )
+  }
+}
+
+///|
+/// Coerce a `PerValue` into a `RELATIVE-OID` string and its encoded VLQ content octets.
+fn coerce_relative_oid(
+  val : PerValue,
+  stage : PerErrorStage,
+  offset : Int32,
+  path : String,
+) -> (String, Array[Byte]) raise {
+  match val {
+    OidVal(s) | StrVal(s) => encode_relative_oid_octets(s, stage, offset, path)
+    _ =>
+      raise make_error(
+        stage,
+        TypeMismatch,
+        offset,
+        path,
+        "expected RELATIVE-OID string (e.g. '8571.3.2')",
+      )
+  }
+}
+
+///|
 /// Coerce a `PerValue` (e.g. from JSON) into `(bytes, bit_len)` for a `BIT STRING` type.
 fn coerce_bitstring(
   val : PerValue,
@@ -705,7 +884,72 @@ fn coerce_bitstring(
 }
 
 ///|
-/// Coerce a `PerValue` (e.g. from JSON) into raw bytes for an `OCTET STRING` type.
+/// Coerce a `PerValue` for a named-bit `BIT STRING` (accepting bitstrings OR an array of flag names
+/// such as `["read", "exec"]`) and apply X.691 §16.2–§16.3 trailing-zero normalization.
+fn coerce_named_bitstring(
+  val : PerValue,
+  named_bits : Array[EnumItem],
+  sc : SizeConstraint,
+  path : String,
+) -> (Array[Byte], Int32) raise {
+  let (raw_bytes, raw_len) = match val {
+    SeqOfVal(items) => {
+      let positions : Array[Int32] = []
+      let mut max_pos = -1
+      for i = 0; i < items.length(); i = i + 1 {
+        let name = match items[i] {
+          StrVal(s) | EnumVal(s) => s
+          _ =>
+            raise make_error(
+              ValueValidate,
+              TypeMismatch,
+              0,
+              path,
+              "expected named-bit flag identifier string at index \{i}",
+            )
+        }
+        let mut found_pos = -1
+        for j = 0; j < named_bits.length(); j = j + 1 {
+          if named_bits[j].name == name {
+            found_pos = named_bits[j].value.to_int()
+            break
+          }
+        }
+        if found_pos < 0 {
+          raise make_error(
+            ValueValidate,
+            UnknownAlternative,
+            0,
+            path,
+            "unknown BIT STRING named bit '\{name}'",
+          )
+        }
+        positions.push(found_pos)
+        if found_pos > max_pos {
+          max_pos = found_pos
+        }
+      }
+      let len = if max_pos < 0 { 0 } else { max_pos + 1 }
+      let byte_len = (len + 7) / 8
+      let buf : Array[Byte] = []
+      for _i = 0; _i < byte_len; _i = _i + 1 {
+        buf.push(b'\x00')
+      }
+      for i = 0; i < positions.length(); i = i + 1 {
+        let pos = positions[i]
+        let b_idx = pos / 8
+        let mask = 1 << (7 - pos % 8)
+        buf[b_idx] = (buf[b_idx].to_int() | mask).to_byte()
+      }
+      (buf, len)
+    }
+    _ => coerce_bitstring(val, path)
+  }
+  normalize_named_bitstring(raw_bytes, raw_len, sc)
+}
+
+///|
+/// Coerce a `PerValue` (e.g. from JSON) into raw bytes for an `OCTET STRING` or `OpenType`.
 fn coerce_octetstring(val : PerValue, path : String) -> Array[Byte] raise {
   match val {
     OctetVal(bytes) => bytes
@@ -746,6 +990,66 @@ fn coerce_choice(val : PerValue, path : String) -> (String, PerValue) raise {
         path,
         "expected CHOICE value",
       )
+  }
+}
+
+///|
+/// Strip `Tagged` and `TypeRef` wrappers to inspect the underlying concrete `AsnType`.
+fn resolve_underlying_type(
+  schema : Schema,
+  ty : AsnType,
+  depth : Int32,
+) -> AsnType {
+  if depth > 64 {
+    return ty
+  }
+  match ty {
+    Tagged(_, _, inner) => resolve_underlying_type(schema, inner, depth + 1)
+    TypeRef(name) =>
+      match schema.find_type(name) {
+        Some(target) => resolve_underlying_type(schema, target, depth + 1)
+        None => ty
+      }
+    _ => ty
+  }
+}
+
+///|
+/// Return true when `val` is a raw pre-encoded outer byte buffer passed for `OCTET STRING (CONTAINING Target)`
+/// where `Target` itself is a non-string/non-octet structured type.
+fn is_preencoded_containing_octets(
+  schema : Schema,
+  target_ty : AsnType,
+  val : PerValue,
+) -> Bool {
+  let concrete = resolve_underlying_type(schema, target_ty, 0)
+  let target_accepts_str_or_octets = match concrete {
+    OctetString(_)
+    | OctetStringContaining(_, _)
+    | OpenType
+    | RestrictedString(_, _, _)
+    | ObjectIdentifier
+    | RelativeOid
+    | OidIri
+    | RelativeOidIri
+    | Enumerated(_, _, _)
+    | Real(_)
+    | BitString(_)
+    | BitStringNamed(_, _)
+    | Time
+    | Date
+    | TimeOfDay
+    | DateTime
+    | Duration => true
+    _ => false
+  }
+  if target_accepts_str_or_octets {
+    false
+  } else {
+    match val {
+      OctetVal(_) | StrVal(_) => true
+      _ => false
+    }
   }
 }
 
@@ -819,6 +1123,122 @@ fn check_size_value(
 }
 
 ///|
+fn validate_seq_or_set_fields(
+  schema : Schema,
+  root : Array[SeqField],
+  exts : Array[SeqExtension],
+  val : PerValue,
+  budget : CodecBudget,
+  depth : Int32,
+  path : String,
+  kind_label : String,
+) -> Unit raise {
+  let fields = match val {
+    SeqVal(fs) => fs
+    _ =>
+      raise make_error(
+        ValueValidate,
+        TypeMismatch,
+        0,
+        path,
+        "expected \{kind_label} object",
+      )
+  }
+  let known : Array[String] = []
+  for i = 0; i < root.length(); i = i + 1 {
+    let f = root[i]
+    known.push(f.name)
+    match find_named_val(fields, f.name) {
+      Some(fv) =>
+        validate_val_inner(
+          schema,
+          f.field_type,
+          fv,
+          budget,
+          depth + 1,
+          "\{path}.\{f.name}",
+        )
+      None =>
+        if !f.has_presence_bit() {
+          raise make_error(
+            ValueValidate,
+            MissingField,
+            0,
+            "\{path}.\{f.name}",
+            "missing required \{kind_label} field '\{f.name}'",
+          )
+        }
+    }
+  }
+  for i = 0; i < exts.length(); i = i + 1 {
+    match exts[i] {
+      Single(f) => {
+        known.push(f.name)
+        match find_named_val(fields, f.name) {
+          Some(fv) =>
+            validate_val_inner(
+              schema,
+              f.field_type,
+              fv,
+              budget,
+              depth + 1,
+              "\{path}.\{f.name}",
+            )
+          None => ()
+        }
+      }
+      Group(group) => {
+        let mut any_present = false
+        for j = 0; j < group.length(); j = j + 1 {
+          known.push(group[j].name)
+          match find_named_val(fields, group[j].name) {
+            Some(_) => any_present = true
+            None => ()
+          }
+        }
+        if any_present {
+          for j = 0; j < group.length(); j = j + 1 {
+            let gf = group[j]
+            match find_named_val(fields, gf.name) {
+              Some(fv) =>
+                validate_val_inner(
+                  schema,
+                  gf.field_type,
+                  fv,
+                  budget,
+                  depth + 1,
+                  "\{path}.\{gf.name}",
+                )
+              None =>
+                if !gf.has_presence_bit() {
+                  raise make_error(
+                    ValueValidate,
+                    MissingField,
+                    0,
+                    "\{path}.\{gf.name}",
+                    "extension group present, but required field '\{gf.name}' is missing",
+                  )
+                }
+            }
+          }
+        }
+      }
+    }
+  }
+  for i = 0; i < fields.length(); i = i + 1 {
+    if !contains_string(known, fields[i].name) {
+      raise make_error(
+        ValueValidate,
+        UnknownField,
+        0,
+        "\{path}.\{fields[i].name}",
+        "unknown \{kind_label} field '\{fields[i].name}'",
+      )
+    }
+  }
+}
+
+///|
 fn validate_val_inner(
   schema : Schema,
   ty : AsnType,
@@ -837,6 +1257,8 @@ fn validate_val_inner(
     )
   }
   match ty {
+    Tagged(_, _, inner) =>
+      validate_val_inner(schema, inner, val, budget, depth + 1, path)
     TypeRef(name) =>
       match schema.find_type(name) {
         Some(resolved) =>
@@ -909,6 +1331,9 @@ fn validate_val_inner(
             "expected INTEGER",
           )
       }
+    Real(_) => {
+      let _ = coerce_real(val, ValueValidate, 0, path)
+    }
     Enumerated(root, _, exts) => {
       let name = match val {
         EnumVal(s) => s
@@ -951,10 +1376,95 @@ fn validate_val_inner(
       let (_, bit_len) = coerce_bitstring(val, path)
       check_size_value(bit_len, sc, budget, path)
     }
+    BitStringNamed(named_bits, sc) => {
+      let (_, bit_len) = coerce_named_bitstring(val, named_bits, sc, path)
+      check_size_value(bit_len, sc, budget, path)
+    }
+    BitStringContaining(target, sc) =>
+      match val {
+        BitVal(_, bit_len) => check_size_value(bit_len, sc, budget, path)
+        _ => validate_val_inner(schema, target, val, budget, depth + 1, path)
+      }
     OctetString(sc) => {
       let bytes = coerce_octetstring(val, path)
       check_size_value(bytes.length(), sc, budget, path)
     }
+    OctetStringContaining(target, sc) =>
+      if is_preencoded_containing_octets(schema, target, val) {
+        let bytes = coerce_octetstring(val, path)
+        check_size_value(bytes.length(), sc, budget, path)
+      } else {
+        validate_val_inner(schema, target, val, budget, depth + 1, path)
+      }
+    OpenType => {
+      let bytes = coerce_octetstring(val, path)
+      if bytes.length() == 0 {
+        raise make_error(
+          ValueValidate,
+          InvalidLengthDeterminant,
+          0,
+          path,
+          "OPEN_TYPE payload must contain at least 1 octet",
+        )
+      }
+      check_size_value(bytes.length(), Unbounded, budget, path)
+    }
+    ObjectIdentifier => {
+      let (_, octets) = coerce_oid(val, ValueValidate, 0, path)
+      check_size_value(octets.length(), Unbounded, budget, path)
+    }
+    RelativeOid => {
+      let (_, octets) = coerce_relative_oid(val, ValueValidate, 0, path)
+      check_size_value(octets.length(), Unbounded, budget, path)
+    }
+    OidIri =>
+      match val {
+        StrVal(s) | OidVal(s) => {
+          validate_iri_syntax(s, true, ValueValidate, 0, path)
+          let bytes = @utf8.encode(s).to_array()
+          if bytes.length() > budget.max_string_len {
+            raise make_error(
+              Budget,
+              BudgetExceeded,
+              0,
+              path,
+              "OID-IRI exceeds max_string_len (\{budget.max_string_len})",
+            )
+          }
+        }
+        _ =>
+          raise make_error(
+            ValueValidate,
+            TypeMismatch,
+            0,
+            path,
+            "expected OID-IRI string",
+          )
+      }
+    RelativeOidIri =>
+      match val {
+        StrVal(s) | OidVal(s) => {
+          validate_iri_syntax(s, false, ValueValidate, 0, path)
+          let bytes = @utf8.encode(s).to_array()
+          if bytes.length() > budget.max_string_len {
+            raise make_error(
+              Budget,
+              BudgetExceeded,
+              0,
+              path,
+              "RELATIVE-OID-IRI exceeds max_string_len (\{budget.max_string_len})",
+            )
+          }
+        }
+        _ =>
+          raise make_error(
+            ValueValidate,
+            TypeMismatch,
+            0,
+            path,
+            "expected RELATIVE-OID-IRI string",
+          )
+      }
     RestrictedString(kind, sc, permitted) => {
       let s = match val {
         StrVal(str) => str
@@ -976,133 +1486,143 @@ fn validate_val_inner(
           "string length exceeds max_string_len (\{budget.max_string_len})",
         )
       }
-      match kind {
-        UTF8String => ()
-        _ => {
-          let eff = compute_effective_alphabet(kind, permitted, path)
-          let mut char_count = 0
-          for ch in s {
-            if !sorted_codes_contains(eff.codes, ch.to_int()) {
-              raise make_error(
-                ValueValidate,
-                InvalidAlphabetChar,
-                char_count,
-                path,
-                "character '\{ch}' not permitted in \{kind.to_string()}",
-              )
-            }
-            char_count = char_count + 1
+      if kind.is_known_multiplier() || kind.is_visible_time() {
+        let eff = compute_effective_alphabet(kind, permitted, path)
+        let mut char_count = 0
+        for ch in s {
+          if !eff.contains(ch.to_int()) {
+            raise make_error(
+              ValueValidate,
+              InvalidAlphabetChar,
+              char_count,
+              path,
+              "character '\{ch}' not permitted in \{kind.to_string()}",
+            )
           }
-          check_size_value(char_count, sc, budget, path)
+          char_count = char_count + 1
+        }
+        if kind.is_visible_time() && char_count == 0 {
+          raise make_error(
+            ValueValidate,
+            InvalidConstraint,
+            0,
+            path,
+            "\{kind.to_string()} cannot be empty",
+          )
+        }
+        check_size_value(char_count, sc, budget, path)
+      } else {
+        let bytes = @utf8.encode(s).to_array()
+        if bytes.length() > budget.max_string_len {
+          raise make_error(
+            Budget,
+            BudgetExceeded,
+            0,
+            path,
+            "\{kind.to_string()} byte length exceeds max_string_len (\{budget.max_string_len})",
+          )
         }
       }
     }
-    Sequence(root, _, exts) => {
-      let fields = match val {
-        SeqVal(fs) => fs
+    Time | Duration =>
+      match val {
+        StrVal(s) =>
+          if s.trim().length() == 0 {
+            raise make_error(
+              ValueValidate,
+              SyntaxError,
+              0,
+              path,
+              "TIME/DURATION string cannot be empty",
+            )
+          }
         _ =>
           raise make_error(
             ValueValidate,
             TypeMismatch,
             0,
             path,
-            "expected SEQUENCE object",
+            "expected ISO 8601 TIME/DURATION string",
           )
       }
-      let known : Array[String] = []
-      for i = 0; i < root.length(); i = i + 1 {
-        let f = root[i]
-        known.push(f.name)
-        match find_named_val(fields, f.name) {
-          Some(fv) =>
-            validate_val_inner(
-              schema,
-              f.field_type,
-              fv,
-              budget,
-              depth + 1,
-              "\{path}.\{f.name}",
-            )
-          None =>
-            if !f.has_presence_bit() {
-              raise make_error(
-                ValueValidate,
-                MissingField,
-                0,
-                "\{path}.\{f.name}",
-                "missing required SEQUENCE field '\{f.name}'",
-              )
-            }
+    Date =>
+      match val {
+        StrVal(s) => {
+          let _ = parse_asn1_date(s, ValueValidate, 0, path)
         }
-      }
-      for i = 0; i < exts.length(); i = i + 1 {
-        match exts[i] {
-          Single(f) => {
-            known.push(f.name)
-            match find_named_val(fields, f.name) {
-              Some(fv) =>
-                validate_val_inner(
-                  schema,
-                  f.field_type,
-                  fv,
-                  budget,
-                  depth + 1,
-                  "\{path}.\{f.name}",
-                )
-              None => ()
-            }
-          }
-          Group(group) => {
-            let mut any_present = false
-            for j = 0; j < group.length(); j = j + 1 {
-              known.push(group[j].name)
-              match find_named_val(fields, group[j].name) {
-                Some(_) => any_present = true
-                None => ()
-              }
-            }
-            if any_present {
-              for j = 0; j < group.length(); j = j + 1 {
-                let gf = group[j]
-                match find_named_val(fields, gf.name) {
-                  Some(fv) =>
-                    validate_val_inner(
-                      schema,
-                      gf.field_type,
-                      fv,
-                      budget,
-                      depth + 1,
-                      "\{path}.\{gf.name}",
-                    )
-                  None =>
-                    if !gf.has_presence_bit() {
-                      raise make_error(
-                        ValueValidate,
-                        MissingField,
-                        0,
-                        "\{path}.\{gf.name}",
-                        "extension group present, but required field '\{gf.name}' is missing",
-                      )
-                    }
-                }
-              }
-            }
-          }
-        }
-      }
-      for i = 0; i < fields.length(); i = i + 1 {
-        if !contains_string(known, fields[i].name) {
+        _ =>
           raise make_error(
             ValueValidate,
-            UnknownField,
+            TypeMismatch,
             0,
-            "\{path}.\{fields[i].name}",
-            "unknown SEQUENCE field '\{fields[i].name}'",
+            path,
+            "expected DATE string 'YYYY-MM-DD'",
           )
-        }
       }
-    }
-    SequenceOf(elem, sc) => {
+    TimeOfDay =>
+      match val {
+        StrVal(s) => {
+          let _ = parse_asn1_time_of_day(s, ValueValidate, 0, path)
+        }
+        _ =>
+          raise make_error(
+            ValueValidate,
+            TypeMismatch,
+            0,
+            path,
+            "expected TIME-OF-DAY string 'HH:MM:SS'",
+          )
+      }
+    DateTime =>
+      match val {
+        StrVal(s) => {
+          let _ = parse_asn1_date_time(s, ValueValidate, 0, path)
+        }
+        _ =>
+          raise make_error(
+            ValueValidate,
+            TypeMismatch,
+            0,
+            path,
+            "expected DATE-TIME string 'YYYY-MM-DDTHH:MM:SS'",
+          )
+      }
+    External =>
+      validate_val_inner(
+        schema,
+        associated_external_type(),
+        val,
+        budget,
+        depth + 1,
+        path,
+      )
+    EmbeddedPdv =>
+      validate_val_inner(
+        schema,
+        associated_embedded_pdv_type(),
+        val,
+        budget,
+        depth + 1,
+        path,
+      )
+    CharacterString =>
+      validate_val_inner(
+        schema,
+        associated_character_string_type(),
+        val,
+        budget,
+        depth + 1,
+        path,
+      )
+    Sequence(root, _, exts) =>
+      validate_seq_or_set_fields(
+        schema, root, exts, val, budget, depth, path, "SEQUENCE",
+      )
+    Set(root, _, exts) =>
+      validate_seq_or_set_fields(
+        schema, root, exts, val, budget, depth, path, "SET",
+      )
+    SequenceOf(elem, sc) | SetOf(elem, sc) => {
       let items = match val {
         SeqOfVal(xs) => xs
         _ =>
@@ -1111,7 +1631,7 @@ fn validate_val_inner(
             TypeMismatch,
             0,
             path,
-            "expected SEQUENCE OF array",
+            "expected SEQUENCE OF / SET OF array",
           )
       }
       check_size_value(items.length(), sc, budget, path)

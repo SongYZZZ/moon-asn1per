@@ -32,7 +32,7 @@ fn DecodeCtx::push_trace(
 }
 
 ///|
-/// Decode PER bytes against root type `root_name` in `schema` using UPER or APER.
+/// Decode PER bytes against root type `root_name` in `schema` using any `PerVariant`.
 pub fn decode_per(
   schema : Schema,
   root_name : String,
@@ -74,6 +74,24 @@ pub fn decode_per_to_json(
   match decode_per(schema, root_name, data, variant, budget) {
     Ok(v) => Ok(value_to_json(v))
     Err(e) => Err(e)
+  }
+}
+
+///|
+/// Decode an `OpenType` / Information Object Class `&Type` payload (`OctetVal` or hex `StrVal`)
+/// against a known `type_name` in `schema`.
+pub fn decode_open_type_value(
+  schema : Schema,
+  type_name : String,
+  open_val : PerValue,
+  variant : PerVariant,
+  budget : CodecBudget,
+) -> Result[PerValue, PerError] {
+  try {
+    let bytes = coerce_octetstring(open_val, type_name)
+    decode_per(schema, type_name, bytes, variant, budget)
+  } catch {
+    e => Err(unwrap_per_error(e))
   }
 }
 
@@ -135,6 +153,7 @@ fn decode_type(
     )
   }
   match ty {
+    Tagged(_, _, inner) => decode_type(ctx, r, inner, depth + 1, path)
     TypeRef(name) =>
       match ctx.schema.find_type(name) {
         Some(resolved) => decode_type(ctx, r, resolved, depth + 1, path)
@@ -169,18 +188,381 @@ fn decode_type(
       NullVal
     }
     Integer(ic) => decode_integer(ctx, r, ic, path)
+    Real(base10) => decode_real(ctx, r, base10, path)
     Enumerated(root, ext, exts) =>
       decode_enumerated(ctx, r, root, ext, exts, path)
-    BitString(sc) => decode_bitstring(ctx, r, sc, path)
-    OctetString(sc) => decode_octetstring(ctx, r, sc, path)
+    BitString(sc) => {
+      let (bytes, bit_len) = decode_bitstring_raw(
+        ctx, r, sc, "BIT_STRING", path,
+      )
+      BitVal(bytes, bit_len)
+    }
+    BitStringNamed(_, sc) => {
+      let (bytes, bit_len) = decode_bitstring_raw(
+        ctx, r, sc, "NAMED_BIT_STRING", path,
+      )
+      BitVal(bytes, bit_len)
+    }
+    BitStringContaining(target, sc) =>
+      decode_bitstring_containing(ctx, r, target, sc, depth, path)
+    OctetString(sc) => {
+      let bytes = decode_octetstring_raw(ctx, r, sc, "OCTET_STRING", path)
+      OctetVal(bytes)
+    }
+    OctetStringContaining(target, sc) =>
+      decode_octetstring_containing(ctx, r, target, sc, depth, path)
+    OpenType => decode_open_type_field(ctx, r, path)
+    ObjectIdentifier => decode_oid(ctx, r, path)
+    RelativeOid => decode_relative_oid(ctx, r, path)
+    OidIri => decode_iri(ctx, r, true, path)
+    RelativeOidIri => decode_iri(ctx, r, false, path)
     RestrictedString(kind, sc, permitted) =>
       decode_restricted_string(ctx, r, kind, sc, permitted, path)
+    Time => decode_time_utf8(ctx, r, "TIME", path)
+    Duration => decode_time_utf8(ctx, r, "DURATION", path)
+    Date => decode_date(ctx, r, path)
+    TimeOfDay => decode_time_of_day(ctx, r, path)
+    DateTime => decode_date_time(ctx, r, path)
+    External => decode_type(ctx, r, associated_external_type(), depth + 1, path)
+    EmbeddedPdv =>
+      decode_type(ctx, r, associated_embedded_pdv_type(), depth + 1, path)
+    CharacterString =>
+      decode_type(ctx, r, associated_character_string_type(), depth + 1, path)
     Sequence(root, ext, exts) =>
-      decode_sequence(ctx, r, root, ext, exts, depth, path)
-    SequenceOf(elem, sc) => decode_sequence_of(ctx, r, elem, sc, depth, path)
+      decode_seq_like(ctx, r, root, ext, exts, depth, path, "SEQ")
+    Set(root, ext, exts) => {
+      let sorted_root = sorted_set_root(ctx.schema, root, exts, path)
+      decode_seq_like(ctx, r, sorted_root, ext, exts, depth, path, "SET")
+    }
+    SequenceOf(elem, sc) =>
+      decode_sequence_of_like(ctx, r, elem, sc, depth, path, "SEQ_OF")
+    SetOf(elem, sc) =>
+      decode_sequence_of_like(ctx, r, elem, sc, depth, path, "SET_OF")
     Choice(root, ext, exts) =>
       decode_choice(ctx, r, root, ext, exts, depth, path)
   }
+}
+
+///|
+fn decode_real(
+  ctx : DecodeCtx,
+  r : BitReader,
+  base10 : Bool,
+  path : String,
+) -> PerValue raise {
+  let start = r.bit_offset()
+  let octets = read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+  if base10 &&
+    octets.length() > 0 &&
+    (octets[0].to_int() & 0x80) != 0 &&
+    ctx.variant.is_canonical() {
+    raise make_error(
+      Decode,
+      InvalidConstraint,
+      start,
+      path,
+      "REAL constrained to base 10 cannot use binary REAL octets in CANONICAL-PER",
+    )
+  }
+  let d = decode_real_octets(octets, ctx.variant.is_canonical(), start, path)
+  let rule = if base10 { "REAL_BASE10" } else { "REAL" }
+  ctx.push_trace(
+    path,
+    start,
+    r.bit_offset(),
+    rule,
+    "\{octets.length()} content octet(s)",
+  )
+  RealVal(d)
+}
+
+///|
+fn decode_oid(ctx : DecodeCtx, r : BitReader, path : String) -> PerValue raise {
+  let start = r.bit_offset()
+  let octets = read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+  let dotted = decode_oid_octets(octets, start, path)
+  ctx.push_trace(
+    path,
+    start,
+    r.bit_offset(),
+    "OBJECT_IDENTIFIER",
+    "\{dotted} (\{octets.length()}B)",
+  )
+  OidVal(dotted)
+}
+
+///|
+fn decode_relative_oid(
+  ctx : DecodeCtx,
+  r : BitReader,
+  path : String,
+) -> PerValue raise {
+  let start = r.bit_offset()
+  let octets = read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+  let dotted = decode_relative_oid_octets(octets, start, path)
+  ctx.push_trace(
+    path,
+    start,
+    r.bit_offset(),
+    "RELATIVE_OID",
+    "\{dotted} (\{octets.length()}B)",
+  )
+  OidVal(dotted)
+}
+
+///|
+fn decode_iri(
+  ctx : DecodeCtx,
+  r : BitReader,
+  is_absolute : Bool,
+  path : String,
+) -> PerValue raise {
+  let start = r.bit_offset()
+  let bytes = read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+  if bytes.length() > ctx.budget.max_string_len {
+    raise make_error(
+      Budget,
+      BudgetExceeded,
+      start,
+      path,
+      "IRI byte length exceeds max_string_len (\{ctx.budget.max_string_len})",
+    )
+  }
+  let s = @utf8.decode(Bytes::from_array(bytes)) catch {
+    _ =>
+      raise make_error(
+        Decode,
+        InvalidAlphabetChar,
+        start,
+        path,
+        "invalid UTF-8 byte sequence in IRI",
+      )
+  }
+  validate_iri_syntax(s, is_absolute, Decode, start, path)
+  ctx.push_trace(
+    path,
+    start,
+    r.bit_offset(),
+    if is_absolute {
+      "OID_IRI"
+    } else {
+      "RELATIVE_OID_IRI"
+    },
+    s,
+  )
+  StrVal(s)
+}
+
+///|
+fn decode_time_utf8(
+  ctx : DecodeCtx,
+  r : BitReader,
+  rule : String,
+  path : String,
+) -> PerValue raise {
+  let start = r.bit_offset()
+  let bytes = read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+  if bytes.length() == 0 {
+    raise make_error(
+      Decode,
+      InvalidLengthDeterminant,
+      start,
+      path,
+      "\{rule} cannot be 0 octets",
+    )
+  }
+  if bytes.length() > ctx.budget.max_string_len {
+    raise make_error(
+      Budget,
+      BudgetExceeded,
+      start,
+      path,
+      "\{rule} byte length exceeds max_string_len (\{ctx.budget.max_string_len})",
+    )
+  }
+  let s = @utf8.decode(Bytes::from_array(bytes)) catch {
+    _ =>
+      raise make_error(
+        Decode,
+        InvalidAlphabetChar,
+        start,
+        path,
+        "invalid UTF-8 byte sequence in \{rule}",
+      )
+  }
+  ctx.push_trace(path, start, r.bit_offset(), rule, s)
+  StrVal(s)
+}
+
+///|
+fn read_date_encoding_bits(
+  r : BitReader,
+  variant : PerVariant,
+  strict : Bool,
+  path : String,
+) -> (Int64, Int32, Int32) raise {
+  let y_choice = read_constrained_whole(r, 0L, 3L, variant, strict, path).to_int()
+  let year : Int64 = if y_choice == 0 {
+    read_constrained_whole(r, 2005L, 2020L, variant, strict, path)
+  } else if y_choice == 1 {
+    read_constrained_whole(r, 2021L, 2276L, variant, strict, path)
+  } else if y_choice == 2 {
+    read_constrained_whole(r, 1749L, 2004L, variant, strict, path)
+  } else {
+    read_unconstrained_whole(r, variant, strict, path)
+  }
+  let month = read_constrained_whole(r, 1L, 12L, variant, strict, path).to_int()
+  let day = read_constrained_whole(r, 1L, 31L, variant, strict, path).to_int()
+  (year, month, day)
+}
+
+///|
+fn read_time_of_day_encoding_bits(
+  r : BitReader,
+  variant : PerVariant,
+  strict : Bool,
+  path : String,
+) -> (Int32, Int32, Int32) raise {
+  let hh = read_constrained_whole(r, 0L, 24L, variant, strict, path).to_int()
+  let mm = read_constrained_whole(r, 0L, 59L, variant, strict, path).to_int()
+  let ss = read_constrained_whole(r, 0L, 60L, variant, strict, path).to_int()
+  (hh, mm, ss)
+}
+
+///|
+fn decode_date(ctx : DecodeCtx, r : BitReader, path : String) -> PerValue raise {
+  let start = r.bit_offset()
+  let strict = ctx.budget.strict_trailing_zero_bits
+  let (year, month, day) = read_date_encoding_bits(r, ctx.variant, strict, path)
+  let s = format_asn1_date(year, month, day)
+  ctx.push_trace(path, start, r.bit_offset(), "DATE", s)
+  StrVal(s)
+}
+
+///|
+fn decode_time_of_day(
+  ctx : DecodeCtx,
+  r : BitReader,
+  path : String,
+) -> PerValue raise {
+  let start = r.bit_offset()
+  let strict = ctx.budget.strict_trailing_zero_bits
+  let (hh, mm, ss) = read_time_of_day_encoding_bits(
+    r,
+    ctx.variant,
+    strict,
+    path,
+  )
+  let s = format_asn1_time_of_day(hh, mm, ss)
+  ctx.push_trace(path, start, r.bit_offset(), "TIME_OF_DAY", s)
+  StrVal(s)
+}
+
+///|
+fn decode_date_time(
+  ctx : DecodeCtx,
+  r : BitReader,
+  path : String,
+) -> PerValue raise {
+  let start = r.bit_offset()
+  let strict = ctx.budget.strict_trailing_zero_bits
+  let (year, month, day) = read_date_encoding_bits(r, ctx.variant, strict, path)
+  let (hh, mm, ss) = read_time_of_day_encoding_bits(
+    r,
+    ctx.variant,
+    strict,
+    path,
+  )
+  let s = "\{format_asn1_date(year, month, day)}T\{format_asn1_time_of_day(hh, mm, ss)}"
+  ctx.push_trace(path, start, r.bit_offset(), "DATE_TIME", s)
+  StrVal(s)
+}
+
+///|
+fn decode_open_type_field(
+  ctx : DecodeCtx,
+  r : BitReader,
+  path : String,
+) -> PerValue raise {
+  let start = r.bit_offset()
+  let bytes = read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+  if bytes.length() == 0 {
+    raise make_error(
+      Decode,
+      InvalidLengthDeterminant,
+      start,
+      path,
+      "OPEN_TYPE payload cannot be 0 octets",
+    )
+  }
+  ctx.push_trace(
+    path,
+    start,
+    r.bit_offset(),
+    "OPEN_TYPE",
+    "\{bytes.length()} octet(s)",
+  )
+  OctetVal(bytes)
+}
+
+///|
+fn decode_bitstring_containing(
+  ctx : DecodeCtx,
+  r : BitReader,
+  target : AsnType,
+  sc : SizeConstraint,
+  depth : Int32,
+  path : String,
+) -> PerValue raise {
+  let start = r.bit_offset()
+  let (bytes, bit_len) = decode_bitstring_raw(
+    ctx, r, sc, "BIT_STRING_CONTAINING", path,
+  )
+  if bit_len % 8 != 0 {
+    raise make_error(
+      Decode,
+      InvalidLengthDeterminant,
+      start,
+      path,
+      "BIT STRING (CONTAINING ...) complete encoding must be octet-aligned, got \{bit_len} bits",
+    )
+  }
+  let inner_r = BitReader::new(bytes, ctx.budget)
+  let inner_ctx : DecodeCtx = {
+    schema: ctx.schema,
+    variant: ctx.variant,
+    budget: ctx.budget,
+    record_trace: false,
+    trace: [],
+  }
+  let v = decode_type(inner_ctx, inner_r, target, depth + 1, path)
+  inner_r.verify_trailing_bits(ctx.budget.strict_trailing_zero_bits, path~)
+  v
+}
+
+///|
+fn decode_octetstring_containing(
+  ctx : DecodeCtx,
+  r : BitReader,
+  target : AsnType,
+  sc : SizeConstraint,
+  depth : Int32,
+  path : String,
+) -> PerValue raise {
+  let bytes = decode_octetstring_raw(
+    ctx, r, sc, "OCTET_STRING_CONTAINING", path,
+  )
+  let inner_r = BitReader::new(bytes, ctx.budget)
+  let inner_ctx : DecodeCtx = {
+    schema: ctx.schema,
+    variant: ctx.variant,
+    budget: ctx.budget,
+    record_trace: false,
+    trace: [],
+  }
+  let v = decode_type(inner_ctx, inner_r, target, depth + 1, path)
+  inner_r.verify_trailing_bits(ctx.budget.strict_trailing_zero_bits, path~)
+  v
 }
 
 ///|
@@ -323,7 +705,6 @@ fn read_fragmented_bitstring_bits(
       )
     }
     if chunk.fragmented {
-      // Fragmented bit chunks are multiples of 16384 bits (2048 bytes)
       let bytes = r.read_bytes(chunk.count / 8, path~)
       for i = 0; i < bytes.length(); i = i + 1 {
         out.push(bytes[i])
@@ -340,7 +721,6 @@ fn read_fragmented_bitstring_bits(
         )
       }
     } else {
-      // Final chunk: total_bits so far is always a multiple of 8
       let tail = r.read_bit_bytes(chunk.count, path~)
       for i = 0; i < tail.length(); i = i + 1 {
         out.push(tail[i])
@@ -353,12 +733,13 @@ fn read_fragmented_bitstring_bits(
 }
 
 ///|
-fn decode_bitstring(
+fn decode_bitstring_raw(
   ctx : DecodeCtx,
   r : BitReader,
   sc : SizeConstraint,
+  rule : String,
   path : String,
-) -> PerValue raise {
+) -> (Array[Byte], Int32) raise {
   let start = r.bit_offset()
   let strict = ctx.budget.strict_trailing_zero_bits
   let (bytes, bit_len) = match sc {
@@ -379,9 +760,8 @@ fn decode_bitstring(
               "BIT STRING fixed size \{max} exceeds max_items (\{ctx.budget.max_items})",
             )
           }
-          match ctx.variant {
-            Aper => if max > 16 { let _ = r.align_to_octet(strict, path~) }
-            Uper => ()
+          if ctx.variant.is_aligned() && max > 16 {
+            let _ = r.align_to_octet(strict, path~)
           }
           (r.read_bit_bytes(max, path~), max)
         }
@@ -406,11 +786,8 @@ fn decode_bitstring(
         if len == 0 {
           ([], 0)
         } else {
-          match ctx.variant {
-            Aper => {
-              let _ = r.align_to_octet(strict, path~)
-            }
-            Uper => ()
+          if ctx.variant.is_aligned() {
+            let _ = r.align_to_octet(strict, path~)
           }
           (r.read_bit_bytes(len, path~), len)
         }
@@ -425,17 +802,18 @@ fn decode_bitstring(
     Unbounded =>
       read_fragmented_bitstring_bits(r, ctx.variant, ctx.budget, path)
   }
-  ctx.push_trace(path, start, r.bit_offset(), "BIT_STRING", "\{bit_len} bit(s)")
-  BitVal(bytes, bit_len)
+  ctx.push_trace(path, start, r.bit_offset(), rule, "\{bit_len} bit(s)")
+  (bytes, bit_len)
 }
 
 ///|
-fn decode_octetstring(
+fn decode_octetstring_raw(
   ctx : DecodeCtx,
   r : BitReader,
   sc : SizeConstraint,
+  rule : String,
   path : String,
-) -> PerValue raise {
+) -> Array[Byte] raise {
   let start = r.bit_offset()
   let strict = ctx.budget.strict_trailing_zero_bits
   let bytes : Array[Byte] = match sc {
@@ -456,9 +834,8 @@ fn decode_octetstring(
               "OCTET STRING fixed size \{max} exceeds max_items (\{ctx.budget.max_items})",
             )
           }
-          match ctx.variant {
-            Aper => if max > 2 { let _ = r.align_to_octet(strict, path~) }
-            Uper => ()
+          if ctx.variant.is_aligned() && max > 2 {
+            let _ = r.align_to_octet(strict, path~)
           }
           r.read_bytes(max, path~)
         }
@@ -483,11 +860,8 @@ fn decode_octetstring(
         if len == 0 {
           []
         } else {
-          match ctx.variant {
-            Aper => {
-              let _ = r.align_to_octet(strict, path~)
-            }
-            Uper => ()
+          if ctx.variant.is_aligned() {
+            let _ = r.align_to_octet(strict, path~)
           }
           r.read_bytes(len, path~)
         }
@@ -501,14 +875,8 @@ fn decode_octetstring(
     }
     Unbounded => read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
   }
-  ctx.push_trace(
-    path,
-    start,
-    r.bit_offset(),
-    "OCTET_STRING",
-    "\{bytes.length()} byte(s)",
-  )
-  OctetVal(bytes)
+  ctx.push_trace(path, start, r.bit_offset(), rule, "\{bytes.length()} byte(s)")
+  bytes
 }
 
 ///|
@@ -520,13 +888,11 @@ fn read_known_mult_chars(
   sb : StringBuilder,
   path : String,
 ) -> Unit raise {
-  let b = match variant {
-    Uper => eff.bits_uper
-    Aper => eff.bits_aper
-  }
-  let use_raw = match variant {
-    Uper => eff.use_raw_code_uper
-    Aper => eff.use_raw_code_aper
+  let b = if variant.is_aligned() { eff.bits_aper } else { eff.bits_uper }
+  let use_raw = if variant.is_aligned() {
+    eff.use_raw_code_aper
+  } else {
+    eff.use_raw_code_uper
   }
   if b == 0 {
     let ch = eff.codes[0].to_char().unwrap()
@@ -537,9 +903,19 @@ fn read_known_mult_chars(
   }
   for _i = 0; _i < count; _i = _i + 1 {
     let bit_off = r.bit_offset()
-    let raw = r.read_bits_int(b, path~)
+    let raw_u64 = r.read_bits_u64(b, path~)
+    if raw_u64 > 0x10FFFFUL {
+      raise make_error(
+        Decode,
+        InvalidAlphabetChar,
+        bit_off,
+        path,
+        "decoded character code \{raw_u64} exceeds Unicode range",
+      )
+    }
+    let raw = raw_u64.to_int()
     if use_raw {
-      if !sorted_codes_contains(eff.codes, raw) {
+      if !eff.contains(raw) {
         raise make_error(
           Decode,
           InvalidAlphabetChar,
@@ -548,7 +924,17 @@ fn read_known_mult_chars(
           "decoded character code \{raw} is outside permitted alphabet",
         )
       }
-      sb.write_char(raw.to_char().unwrap())
+      match raw.to_char() {
+        Some(ch) => sb.write_char(ch)
+        None =>
+          raise make_error(
+            Decode,
+            InvalidAlphabetChar,
+            bit_off,
+            path,
+            "decoded character code \{raw} is not a valid Unicode scalar",
+          )
+      }
     } else {
       if raw < 0 || raw >= eff.codes.length() {
         raise make_error(
@@ -559,7 +945,17 @@ fn read_known_mult_chars(
           "decoded alphabet index \{raw} outside 0..\{eff.codes.length() - 1}",
         )
       }
-      sb.write_char(eff.codes[raw].to_char().unwrap())
+      match eff.codes[raw].to_char() {
+        Some(ch) => sb.write_char(ch)
+        None =>
+          raise make_error(
+            Decode,
+            InvalidAlphabetChar,
+            bit_off,
+            path,
+            "invalid Unicode scalar in alphabet at index \{raw}",
+          )
+      }
     }
   }
 }
@@ -621,45 +1017,46 @@ fn decode_restricted_string(
 ) -> PerValue raise {
   let start = r.bit_offset()
   let strict = ctx.budget.strict_trailing_zero_bits
-  match kind {
-    UTF8String => {
-      let bytes = read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
-      if bytes.length() > ctx.budget.max_string_len {
+  if !kind.is_known_multiplier() && !kind.is_visible_time() {
+    let bytes = read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+    if bytes.length() > ctx.budget.max_string_len {
+      raise make_error(
+        Budget,
+        BudgetExceeded,
+        start,
+        path,
+        "\{kind.to_string()} byte length exceeds max_string_len (\{ctx.budget.max_string_len})",
+      )
+    }
+    let decoded = @utf8.decode(Bytes::from_array(bytes)) catch {
+      _ =>
         raise make_error(
-          Budget,
-          BudgetExceeded,
+          Decode,
+          InvalidAlphabetChar,
           start,
           path,
-          "UTF8String byte length exceeds max_string_len (\{ctx.budget.max_string_len})",
+          "invalid UTF-8 byte sequence in \{kind.to_string()}",
         )
-      }
-      let decoded = @utf8.decode(Bytes::from_array(bytes)) catch {
-        _ =>
-          raise make_error(
-            Decode,
-            InvalidAlphabetChar,
-            start,
-            path,
-            "invalid UTF-8 byte sequence",
-          )
-      }
-      ctx.push_trace(
-        path,
-        start,
-        r.bit_offset(),
-        "UTF8_STRING",
-        "\{bytes.length()} UTF-8 byte(s)",
-      )
-      return StrVal(decoded)
     }
-    _ => ()
+    let rule = match kind {
+      UTF8String => "UTF8_STRING"
+      _ => kind.to_string()
+    }
+    ctx.push_trace(
+      path,
+      start,
+      r.bit_offset(),
+      rule,
+      "\{bytes.length()} octet(s)",
+    )
+    return StrVal(decoded)
   }
-  let eff = compute_effective_alphabet(kind, permitted, path)
-  let b = match ctx.variant {
-    Uper => eff.bits_uper
-    Aper => eff.bits_aper
-  }
-  let s = match sc {
+  let wire_permitted = if kind.is_visible_time() { None } else { permitted }
+  let wire_sc = if kind.is_visible_time() { Unbounded } else { sc }
+  let eff = compute_effective_alphabet(kind, wire_permitted, path)
+  let b = if ctx.variant.is_aligned() { eff.bits_aper } else { eff.bits_uper }
+  let b64 = b.to_int64()
+  let s = match wire_sc {
     Bounded(min, max, ext) => {
       let is_ext = if ext { r.read_bit(path~) } else { false }
       if is_ext || max >= 65536 {
@@ -677,9 +1074,8 @@ fn decode_restricted_string(
               "string fixed size \{max} exceeds max_string_len (\{ctx.budget.max_string_len})",
             )
           }
-          match ctx.variant {
-            Aper => if max * b > 16 { let _ = r.align_to_octet(strict, path~) }
-            Uper => ()
+          if ctx.variant.is_aligned() && max.to_int64() * b64 > 16L {
+            let _ = r.align_to_octet(strict, path~)
           }
           let sb = StringBuilder()
           read_known_mult_chars(r, max, eff, ctx.variant, sb, path)
@@ -706,9 +1102,8 @@ fn decode_restricted_string(
         if len == 0 {
           ""
         } else {
-          match ctx.variant {
-            Aper => if max * b >= 16 { let _ = r.align_to_octet(strict, path~) }
-            Uper => ()
+          if ctx.variant.is_aligned() && max.to_int64() * b64 >= 16L {
+            let _ = r.align_to_octet(strict, path~)
           }
           let sb = StringBuilder()
           read_known_mult_chars(r, len, eff, ctx.variant, sb, path)
@@ -735,7 +1130,7 @@ fn decode_restricted_string(
 }
 
 ///|
-fn decode_sequence(
+fn decode_seq_like(
   ctx : DecodeCtx,
   r : BitReader,
   root : Array[SeqField],
@@ -743,9 +1138,9 @@ fn decode_sequence(
   exts : Array[SeqExtension],
   depth : Int32,
   path : String,
+  prefix : String,
 ) -> PerValue raise {
   let strict = ctx.budget.strict_trailing_zero_bits
-  // Step 1: extension presence bit
   let has_ext = if extensible {
     let s = r.bit_offset()
     let b = r.read_bit(path~)
@@ -753,7 +1148,7 @@ fn decode_sequence(
       path,
       s,
       r.bit_offset(),
-      "SEQ_EXT_BIT",
+      "\{prefix}_EXT_BIT",
       if b {
         "extensions present"
       } else {
@@ -764,7 +1159,6 @@ fn decode_sequence(
   } else {
     false
   }
-  // Step 2: root optional/default bitmap
   let root_present : Array[Bool] = []
   let opt_start = r.bit_offset()
   let mut opt_count = 0
@@ -781,16 +1175,30 @@ fn decode_sequence(
       path,
       opt_start,
       r.bit_offset(),
-      "SEQ_OPT_BITMAP",
+      "\{prefix}_OPT_BITMAP",
       "\{opt_count} optional/default flag(s)",
     )
   }
-  // Step 3: decode root fields (and populate defaults when omitted)
   let out : Array[NamedVal] = []
   for i = 0; i < root.length(); i = i + 1 {
     let f = root[i]
     if root_present[i] {
       let fv = decode_type(ctx, r, f.field_type, depth + 1, "\{path}.\{f.name}")
+      if ctx.variant.is_canonical() {
+        match f.default_val {
+          Some(dv) =>
+            if matches_default_val(ctx.schema, fv, dv, f.field_type) {
+              raise make_error(
+                Decode,
+                InvalidConstraint,
+                opt_start,
+                "\{path}.\{f.name}",
+                "field '\{f.name}' equal to DEFAULT must be omitted in CANONICAL-PER",
+              )
+            }
+          None => ()
+        }
+      }
       out.push(NamedVal::new(f.name, fv))
     } else {
       match f.default_val {
@@ -802,7 +1210,6 @@ fn decode_sequence(
       }
     }
   }
-  // Step 4: decode extensions (and skip unknown future extensions cleanly)
   if has_ext {
     let bm_start = r.bit_offset()
     let ext_count = read_normally_small_length(r, ctx.variant, strict, path)
@@ -812,7 +1219,7 @@ fn decode_sequence(
         BudgetExceeded,
         bm_start,
         path,
-        "SEQUENCE extension count \{ext_count} exceeds max_items (\{ctx.budget.max_items})",
+        "\{prefix} extension count \{ext_count} exceeds max_items (\{ctx.budget.max_items})",
       )
     }
     let ext_bitmap : Array[Bool] = []
@@ -823,7 +1230,7 @@ fn decode_sequence(
       path,
       bm_start,
       r.bit_offset(),
-      "SEQ_EXT_BITMAP",
+      "\{prefix}_EXT_BITMAP",
       "\{ext_count} extension slot(s)",
     )
     for i = 0; i < ext_count; i = i + 1 {
@@ -907,7 +1314,6 @@ fn decode_sequence(
           }
         }
       } else {
-        // Forward compatibility: unknown future extension cleanly skipped!
         ctx.push_trace(
           "\{path}.<unknown_ext_\{i}>",
           open_start,
@@ -922,13 +1328,14 @@ fn decode_sequence(
 }
 
 ///|
-fn decode_sequence_of(
+fn decode_sequence_of_like(
   ctx : DecodeCtx,
   r : BitReader,
   elem : AsnType,
   sc : SizeConstraint,
   depth : Int32,
   path : String,
+  prefix : String,
 ) -> PerValue raise {
   let strict = ctx.budget.strict_trailing_zero_bits
   let mut use_fragmented = false
@@ -968,7 +1375,7 @@ fn decode_sequence_of(
         BudgetExceeded,
         len_start,
         path,
-        "SEQUENCE OF length \{fixed_len} exceeds max_items (\{ctx.budget.max_items})",
+        "\{prefix} length \{fixed_len} exceeds max_items (\{ctx.budget.max_items})",
       )
     }
     if r.bit_offset() > len_start {
@@ -976,7 +1383,7 @@ fn decode_sequence_of(
         path,
         len_start,
         r.bit_offset(),
-        "SEQ_OF_LEN",
+        "\{prefix}_LEN",
         "\{fixed_len} item(s)",
       )
     }
@@ -994,7 +1401,7 @@ fn decode_sequence_of(
           BudgetExceeded,
           cs,
           path,
-          "SEQUENCE OF total items exceeds max_items (\{ctx.budget.max_items})",
+          "\{prefix} total items exceeds max_items (\{ctx.budget.max_items})",
         )
       }
       ctx.push_trace(
@@ -1002,9 +1409,9 @@ fn decode_sequence_of(
         cs,
         r.bit_offset(),
         if chunk.fragmented {
-          "SEQ_OF_FRAG_HDR"
+          "\{prefix}_FRAG_HDR"
         } else {
-          "SEQ_OF_LEN"
+          "\{prefix}_LEN"
         },
         "\{chunk.count} item(s)",
       )
@@ -1022,7 +1429,7 @@ fn decode_sequence_of(
           BudgetExceeded,
           r.bit_offset(),
           path,
-          "SEQUENCE OF fragment count exceeds max_fragments (\{ctx.budget.max_fragments})",
+          "\{prefix} fragment count exceeds max_fragments (\{ctx.budget.max_fragments})",
         )
       }
     }
@@ -1040,15 +1447,16 @@ fn decode_choice(
   depth : Int32,
   path : String,
 ) -> PerValue raise {
+  let sorted_root = sorted_choice_root(ctx.schema, root, exts, path)
   let start = r.bit_offset()
   let strict = ctx.budget.strict_trailing_zero_bits
   let is_ext = if extensible { r.read_bit(path~) } else { false }
   if !is_ext {
-    let idx = if root.length() > 1 {
+    let idx = if sorted_root.length() > 1 {
       read_constrained_whole(
         r,
         0L,
-        (root.length() - 1).to_int64(),
+        (sorted_root.length() - 1).to_int64(),
         ctx.variant,
         strict,
         path,
@@ -1056,7 +1464,7 @@ fn decode_choice(
     } else {
       0
     }
-    let alt = root[idx]
+    let alt = sorted_root[idx]
     ctx.push_trace(
       path,
       start,

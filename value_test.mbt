@@ -15,9 +15,20 @@ test "strict JSON parse and canonical serialize roundtrip" {
 }
 
 ///|
-test "strict JSON rejects floats, duplicate keys, leading zeros, and trailing junk" {
+test "strict JSON parses floats for REAL, rejects floats for INTEGER, and rejects duplicate keys, leading zeros, and trailing junk" {
   match parse_json_value("3.14") {
-    Ok(_) => assert_true(false, msg="expected float rejection")
+    Ok(RealVal(d)) => assert_true(d == 3.14, msg="parsed 3.14 as RealVal")
+    _ => assert_true(false, msg="expected RealVal(3.14)")
+  }
+  let int_schema = match
+    parse_asn1_module(
+      "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN I ::= INTEGER END",
+    ) {
+    Ok(s) => s
+    Err(_) => abort("unreachable")
+  }
+  match validate_value(int_schema, "I", RealVal(3.14), CodecBudget::default()) {
+    Ok(_) => assert_true(false, msg="expected float rejection for INTEGER")
     Err(e) => inspect(e.kind().to_string(), content="TypeMismatch")
   }
   match parse_json_value("{\"a\":1,\"a\":2}") {

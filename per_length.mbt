@@ -162,36 +162,32 @@ pub fn write_constrained_whole(
     return
   }
   let delta = v.reinterpret_as_uint64() - lb.reinterpret_as_uint64()
-  match variant {
-    Uper => {
-      let bits = u64_bit_length(range_minus_1)
-      w.write_bits_u64(delta, bits, path~)
-    }
-    Aper =>
-      if range_minus_1 <= 254UL {
-        let bits = u64_bit_length(range_minus_1)
-        w.write_bits_u64(delta, bits, path~)
-      } else if range_minus_1 == 255UL {
-        let _ = w.align_to_octet(path~)
-        w.write_bits_u64(delta, 8, path~)
-      } else if range_minus_1 <= 65535UL {
-        let _ = w.align_to_octet(path~)
-        w.write_bits_u64(delta, 16, path~)
-      } else {
-        // X.691 §11.5.7.4: indefinite-length case
-        let max_octets = min_unsigned_octets(range_minus_1)
-        let octets = min_unsigned_octets(delta)
-        write_constrained_whole(
-          w,
-          octets.to_int64(),
-          1L,
-          max_octets.to_int64(),
-          Aper,
-          path,
-        )
-        let _ = w.align_to_octet(path~)
-        write_u64_octets(w, delta, octets, path)
-      }
+  if !variant.is_aligned() {
+    let bits = u64_bit_length(range_minus_1)
+    w.write_bits_u64(delta, bits, path~)
+  } else if range_minus_1 <= 254UL {
+    let bits = u64_bit_length(range_minus_1)
+    w.write_bits_u64(delta, bits, path~)
+  } else if range_minus_1 == 255UL {
+    let _ = w.align_to_octet(path~)
+    w.write_bits_u64(delta, 8, path~)
+  } else if range_minus_1 <= 65535UL {
+    let _ = w.align_to_octet(path~)
+    w.write_bits_u64(delta, 16, path~)
+  } else {
+    // X.691 §11.5.7.4: indefinite-length case
+    let max_octets = min_unsigned_octets(range_minus_1)
+    let octets = min_unsigned_octets(delta)
+    write_constrained_whole(
+      w,
+      octets.to_int64(),
+      1L,
+      max_octets.to_int64(),
+      variant,
+      path,
+    )
+    let _ = w.align_to_octet(path~)
+    write_u64_octets(w, delta, octets, path)
   }
 }
 
@@ -219,34 +215,30 @@ pub fn read_constrained_whole(
     return lb
   }
   let start_off = r.bit_offset()
-  let delta : UInt64 = match variant {
-    Uper => {
-      let bits = u64_bit_length(range_minus_1)
-      r.read_bits_u64(bits, path~)
-    }
-    Aper =>
-      if range_minus_1 <= 254UL {
-        let bits = u64_bit_length(range_minus_1)
-        r.read_bits_u64(bits, path~)
-      } else if range_minus_1 == 255UL {
-        let _ = r.align_to_octet(strict_zero, path~)
-        r.read_bits_u64(8, path~)
-      } else if range_minus_1 <= 65535UL {
-        let _ = r.align_to_octet(strict_zero, path~)
-        r.read_bits_u64(16, path~)
-      } else {
-        let max_octets = min_unsigned_octets(range_minus_1)
-        let octets = read_constrained_whole(
-          r,
-          1L,
-          max_octets.to_int64(),
-          Aper,
-          strict_zero,
-          path,
-        ).to_int()
-        let _ = r.align_to_octet(strict_zero, path~)
-        read_u64_octets(r, octets, path)
-      }
+  let delta : UInt64 = if !variant.is_aligned() {
+    let bits = u64_bit_length(range_minus_1)
+    r.read_bits_u64(bits, path~)
+  } else if range_minus_1 <= 254UL {
+    let bits = u64_bit_length(range_minus_1)
+    r.read_bits_u64(bits, path~)
+  } else if range_minus_1 == 255UL {
+    let _ = r.align_to_octet(strict_zero, path~)
+    r.read_bits_u64(8, path~)
+  } else if range_minus_1 <= 65535UL {
+    let _ = r.align_to_octet(strict_zero, path~)
+    r.read_bits_u64(16, path~)
+  } else {
+    let max_octets = min_unsigned_octets(range_minus_1)
+    let octets = read_constrained_whole(
+      r,
+      1L,
+      max_octets.to_int64(),
+      variant,
+      strict_zero,
+      path,
+    ).to_int()
+    let _ = r.align_to_octet(strict_zero, path~)
+    read_u64_octets(r, octets, path)
   }
   if delta > range_minus_1 {
     raise make_error(
@@ -277,11 +269,8 @@ pub fn write_length_determinant_small(
       "single-chunk length determinant \{n} outside 0..16383",
     )
   }
-  match variant {
-    Aper => {
-      let _ = w.align_to_octet(path~)
-    }
-    Uper => ()
+  if variant.is_aligned() {
+    let _ = w.align_to_octet(path~)
   }
   if n <= 127 {
     w.write_bits_int(n, 8, path~)
@@ -307,11 +296,8 @@ pub fn write_fragment_header(
       "fragment multiplier \{multiplier} outside 1..4",
     )
   }
-  match variant {
-    Aper => {
-      let _ = w.align_to_octet(path~)
-    }
-    Uper => ()
+  if variant.is_aligned() {
+    let _ = w.align_to_octet(path~)
   }
   w.write_bits_int(0xC0 | multiplier, 8, path~)
 }
@@ -331,11 +317,8 @@ pub fn read_length_determinant_chunk(
   strict_zero : Bool,
   path : String,
 ) -> LengthChunk raise {
-  match variant {
-    Aper => {
-      let _ = r.align_to_octet(strict_zero, path~)
-    }
-    Uper => ()
+  if variant.is_aligned() {
+    let _ = r.align_to_octet(strict_zero, path~)
   }
   let start_off = r.bit_offset()
   let first = r.read_bits_int(8, path~)
