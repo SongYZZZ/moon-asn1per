@@ -5,6 +5,12 @@ function Resolve-MoonBin {
     if ($env:MOON_BIN -and (Test-Path $env:MOON_BIN)) {
         return $env:MOON_BIN
     }
+    if ($env:MOON_HOME) {
+        $cand = Join-Path $env:MOON_HOME "bin\moon.exe"
+        if (Test-Path $cand) {
+            return $cand
+        }
+    }
     $known = "D:\Moonbit\bin\moon.exe"
     if (Test-Path $known) {
         return $known
@@ -22,7 +28,7 @@ function Resolve-MoonBin {
 
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
-if (Test-Path "D:\Moonbit") {
+if (-not $env:MOON_HOME -and (Test-Path "D:\Moonbit")) {
     $env:MOON_HOME = "D:\Moonbit"
 }
 $Moon = Resolve-MoonBin
@@ -53,7 +59,9 @@ Invoke-Step "moon check --target wasm-gc --deny-warn" $Moon @("check", "--target
 Invoke-Step "moon test --target native --deny-warn" $Moon @("test", "--target", "native", "--deny-warn")
 Invoke-Step "moon test --target js --deny-warn" $Moon @("test", "--target", "js", "--deny-warn")
 Invoke-Step "moon test --target wasm-gc --deny-warn" $Moon @("test", "--target", "wasm-gc", "--deny-warn")
-Invoke-Step "moon build" $Moon @("build")
+Invoke-Step "moon build --target native --release" $Moon @("build", "--target", "native", "--release")
+Invoke-Step "moon build --target js --release" $Moon @("build", "--target", "js", "--release")
+Invoke-Step "moon build --target wasm-gc --release" $Moon @("build", "--target", "wasm-gc", "--release")
 Invoke-Step "moon info" $Moon @("info")
 
 foreach ($target in @("native", "js", "wasm-gc")) {
@@ -71,13 +79,15 @@ $Examples = @(
     "permitted_alphabet",
     "fragmentation_16k",
     "asn_parser_cli",
-    "adversarial_budget"
+    "adversarial_budget",
+    "real_and_oid",
+    "set_and_strings"
 )
 foreach ($ex in $Examples) {
     Invoke-Step "example: $ex" $Moon @("run", "examples/$ex")
 }
 
-Invoke-Step "External differential oracle (asn1tools)" "python" @("scripts/diff_asn1tools.py")
+Invoke-Step "External differential oracle (128-case asn1tools)" "python" @("scripts/diff_asn1tools.py")
 Invoke-Step "LOC count" "python" @("scripts/count_code.py")
 Invoke-Step "moon package --list" $Moon @("package", "--list")
 

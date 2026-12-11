@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 External differential oracle test comparing SongYZZZ/moon-asn1per (UPER & APER)
-byte-for-byte against Python asn1tools (0.169.0).
+byte-for-byte against Python asn1tools (0.169.0) across 128 cases (64 UPER + 64 APER).
 
 For every test case, this script:
   1. Encodes the payload with asn1tools ('uper' or 'per') -> oracle_hex
@@ -14,6 +14,7 @@ For every test case, this script:
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import platform
@@ -32,6 +33,12 @@ def find_moon_binary() -> str:
     env_bin = os.environ.get("MOON_BIN")
     if env_bin and Path(env_bin).is_file():
         return env_bin
+    env_home = os.environ.get("MOON_HOME")
+    if env_home:
+        exe = "moon.exe" if platform.system() == "Windows" else "moon"
+        cand = Path(env_home) / "bin" / exe
+        if cand.is_file():
+            return str(cand)
     if platform.system() == "Windows":
         known = Path(r"D:\Moonbit\bin\moon.exe")
         if known.is_file():
@@ -85,10 +92,11 @@ def run_moon_cli(cli_cmd: list[str], args: list[str]) -> dict[str, Any]:
 
 
 def build_cases() -> list[dict[str, Any]]:
-    """Build 40 diverse schemas/payloads, each tested in BOTH UPER and APER (80 differential runs)."""
+    """Build 64 diverse schemas/payloads, each tested in BOTH UPER and APER (128 differential runs)."""
     bs_16k = bytes([(i * 17 + 3) & 0xFF for i in range(2048)])
     bs_20k = bytes([(i * 17 + 3) & 0xFF for i in range(2500)])
     bs_35k = bytes([(i * 23 + 7) & 0xFF for i in range(4375)])
+    dt_utc = datetime.datetime(2026, 12, 11, 6, 30, 0, tzinfo=datetime.timezone.utc)
 
     base_cases: list[dict[str, Any]] = [
         # 1-2: Primitives
@@ -106,7 +114,7 @@ def build_cases() -> list[dict[str, Any]]:
             "py_val": {"a": True, "n": None, "b": False},
             "json_val": {"a": True, "n": None, "b": False},
         },
-        # 3-9: Integers (single, 1-bit, negative, 255/256/65536/>65536, extensible, unconstrained)
+        # 3-9: Integers
         {
             "id": "int_single_and_bool",
             "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { a INTEGER (42..42), b BOOLEAN } END",
@@ -182,7 +190,7 @@ def build_cases() -> list[dict[str, Any]]:
             "py_val": "e",
             "json_val": "e",
         },
-        # 13-18: BIT STRING (fixed, variable, unbounded, 16K/20K/32K fragmentation!)
+        # 13-18: BIT STRING
         {
             "id": "bitstring_fixed_16_and_17",
             "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { f BOOLEAN, b16 BIT STRING (SIZE (16)), b17 BIT STRING (SIZE (17)) } END",
@@ -460,6 +468,226 @@ def build_cases() -> list[dict[str, Any]]:
             "py_val": {"msgId": 29, "urgent": True, "clearance": ("directTo", "SHANG")},
             "json_val": {"msgId": 29, "urgent": True, "clearance": {"directTo": "SHANG"}},
         },
+        # 41-48: ITU-T X.691 §15 REAL (zero, integers, fractions, decimals, 2-octet exp, +INF, -INF, NaN)
+        {
+            "id": "real_pos_zero",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, r REAL } END",
+            "root": "S",
+            "py_val": {"flag": True, "r": 0.0},
+            "json_val": {"flag": True, "r": 0.0},
+        },
+        {
+            "id": "real_integers_1_2_100",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, a REAL, b REAL, c REAL } END",
+            "root": "S",
+            "py_val": {"flag": True, "a": 1.0, "b": 2.0, "c": 100.0},
+            "json_val": {"flag": True, "a": 1.0, "b": 2.0, "c": 100.0},
+        },
+        {
+            "id": "real_fractions_1_5_neg_3_25",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, a REAL, b REAL, c REAL } END",
+            "root": "S",
+            "py_val": {"flag": True, "a": 1.5, "b": -3.25, "c": 0.125},
+            "json_val": {"flag": True, "a": 1.5, "b": -3.25, "c": 0.125},
+        },
+        {
+            "id": "real_decimal_0_1_and_1e_neg10",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, a REAL, b REAL, c REAL } END",
+            "root": "S",
+            "py_val": {"flag": True, "a": 0.1, "b": 1e-10, "c": 1e20},
+            "json_val": {"flag": True, "a": 0.1, "b": 1e-10, "c": 1e20},
+        },
+        {
+            "id": "real_two_octet_exponent",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, pos REAL, neg REAL } END",
+            "root": "S",
+            "py_val": {"flag": True, "pos": 1e-100, "neg": -1e-100},
+            "json_val": {"flag": True, "pos": 1e-100, "neg": -1e-100},
+        },
+        {
+            "id": "real_plus_infinity",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, r REAL } END",
+            "root": "S",
+            "py_val": {"flag": True, "r": float("inf")},
+            "json_val": {"flag": True, "r": "INF"},
+        },
+        {
+            "id": "real_minus_infinity",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, r REAL } END",
+            "root": "S",
+            "py_val": {"flag": True, "r": float("-inf")},
+            "json_val": {"flag": True, "r": "-INF"},
+        },
+        {
+            "id": "real_not_a_number",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, r REAL } END",
+            "root": "S",
+            "py_val": {"flag": True, "r": float("nan")},
+            "json_val": {"flag": True, "r": "NaN"},
+        },
+        # 49-52: ITU-T X.691 §24 OBJECT IDENTIFIER (standard, ITU root, joint root, 64-bit boundary arc)
+        {
+            "id": "oid_sha256_with_rsa",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, oid OBJECT IDENTIFIER } END",
+            "root": "S",
+            "py_val": {"flag": True, "oid": "1.2.840.113549.1.1.11"},
+            "json_val": {"flag": True, "oid": "1.2.840.113549.1.1.11"},
+        },
+        {
+            "id": "oid_itu_root_0_0_and_0_39",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { a OBJECT IDENTIFIER, b OBJECT IDENTIFIER } END",
+            "root": "S",
+            "py_val": {"a": "0.0", "b": "0.39.128.16384"},
+            "json_val": {"a": "0.0", "b": "0.39.128.16384"},
+        },
+        {
+            "id": "oid_joint_root_2_999",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, oid OBJECT IDENTIFIER } END",
+            "root": "S",
+            "py_val": {"flag": True, "oid": "2.999.3.65536"},
+            "json_val": {"flag": True, "oid": "2.999.3.65536"},
+        },
+        {
+            "id": "oid_64bit_boundary_arc",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, oid OBJECT IDENTIFIER } END",
+            "root": "S",
+            "py_val": {"flag": True, "oid": "2.18446744073709551615.1"},
+            "json_val": {"flag": True, "oid": "2.18446744073709551615.1"},
+        },
+        # 53-55: ITU-T X.691 §21-§22 SET (automatic & explicit tag sorting) & SET OF
+        {
+            "id": "set_automatic_tags",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN SetAuto ::= SET { c BOOLEAN, a INTEGER (0..15), b IA5String (SIZE (2)) OPTIONAL } END",
+            "root": "SetAuto",
+            "py_val": {"c": True, "a": 9, "b": "OK"},
+            "json_val": {"c": True, "a": 9, "b": "OK"},
+        },
+        {
+            "id": "set_explicit_tags_sorted",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN SetExplicit ::= SET { c [2] BOOLEAN, a [0] INTEGER (0..15), b [1] IA5String (SIZE (2)) OPTIONAL } END",
+            "root": "SetExplicit",
+            "py_val": {"c": True, "a": 9, "b": "OK"},
+            "json_val": {"c": True, "a": 9, "b": "OK"},
+        },
+        {
+            "id": "set_of_bounded_and_unbounded",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, items SET (SIZE (1..8)) OF INTEGER (0..15), flags SET OF BOOLEAN } END",
+            "root": "S",
+            "py_val": {"flag": True, "items": [12, 3, 9], "flags": [True, False, True]},
+            "json_val": {"flag": True, "items": [12, 3, 9], "flags": [True, False, True]},
+        },
+        # 56-57: ITU-T X.691 §16.2-§16.3 Named-bit BIT STRING trailing-zero stripping
+        {
+            "id": "named_bitstring_unbounded_strip",
+            "asn": (
+                "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN "
+                "Flags ::= BIT STRING { read(0), write(1), exec(2), admin(3) } "
+                "S ::= SEQUENCE { f1 Flags, f2 Flags, f3 Flags } END"
+            ),
+            "root": "S",
+            "py_val": {"f1": (b"\xa0", 4), "f2": (b"\x00", 4), "f3": (b"\x80", 4)},
+            "json_val": {"f1": "1010", "f2": "0000", "f3": "1000"},
+        },
+        {
+            "id": "named_bitstring_bounded_strip",
+            "asn": (
+                "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN "
+                "BFlags ::= BIT STRING { read(0), write(1), exec(2), admin(3) } (SIZE (2..8)) "
+                "S ::= SEQUENCE { a BFlags, b BFlags, c BFlags } END"
+            ),
+            "root": "S",
+            "py_val": {"a": (b"\x80", 4), "b": (b"\x00", 4), "c": (b"\xa0", 4)},
+            "json_val": {"a": "1000", "b": "0000", "c": "1010"},
+        },
+        # 58-60: BMPString, UniversalString, GeneralString, GraphicString, TeletexString, ObjectDescriptor
+        {
+            "id": "bmp_string_cjk_and_ascii",
+            "asn": (
+                "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN "
+                "S ::= SEQUENCE { "
+                "  flag BOOLEAN, "
+                "  bmpVar BMPString (SIZE (1..4)), "
+                "  bmpFix1 BMPString (SIZE (1)), "
+                "  bmpFix2 BMPString (SIZE (2)), "
+                "  bmpUnb BMPString "
+                "} END"
+            ),
+            "root": "S",
+            "py_val": {"flag": True, "bmpVar": "中A", "bmpFix1": "文", "bmpFix2": "AB", "bmpUnb": "Hi中"},
+            "json_val": {"flag": True, "bmpVar": "中A", "bmpFix1": "文", "bmpFix2": "AB", "bmpUnb": "Hi中"},
+        },
+        {
+            "id": "universal_string_ucs4_emoji",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, u1 UniversalString, u2 UniversalString } END",
+            "root": "S",
+            "py_val": {"flag": True, "u1": "A中🚀", "u2": "Hi🛰"},
+            "json_val": {"flag": True, "u1": "A中🚀", "u2": "Hi🛰"},
+        },
+        {
+            "id": "general_graphic_teletex_objdesc",
+            "asn": (
+                "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN "
+                "S ::= SEQUENCE { flag BOOLEAN, a GeneralString, b GraphicString, c TeletexString, d ObjectDescriptor } END"
+            ),
+            "root": "S",
+            "py_val": {"flag": True, "a": "Gen-1", "b": "Gfx-2", "c": "Ttx-3", "d": "Desc-4"},
+            "json_val": {"flag": True, "a": "Gen-1", "b": "Gfx-2", "c": "Ttx-3", "d": "Desc-4"},
+        },
+        # 61-62: GeneralizedTime, UTCTime, DATE, TIME-OF-DAY, DATE-TIME
+        {
+            "id": "generalized_and_utc_time",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, gt GeneralizedTime, ut UTCTime } END",
+            "root": "S",
+            "py_val": {"flag": True, "gt": dt_utc, "ut": dt_utc},
+            "json_val": {"flag": True, "gt": "20261211063000Z", "ut": "261211063000Z"},
+        },
+        {
+            "id": "date_time_of_day_and_date_time",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN S ::= SEQUENCE { flag BOOLEAN, d DATE, tod TIME-OF-DAY, dt DATE-TIME } END",
+            "root": "S",
+            "py_val": {
+                "flag": True,
+                "d": datetime.date(2026, 12, 11),
+                "tod": datetime.time(6, 30, 0),
+                "dt": datetime.datetime(2026, 12, 11, 6, 30, 0),
+            },
+            "json_val": {
+                "flag": True,
+                "d": "2026-12-11",
+                "tod": "06:30:00",
+                "dt": "2026-12-11T06:30:00",
+            },
+        },
+        # 63: EXTERNAL associated type (X.691 §29)
+        {
+            "id": "external_associated_type",
+            "asn": "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN T ::= EXTERNAL END",
+            "root": "T",
+            "py_val": {
+                "direct-reference": "1.2.840.113549.1",
+                "indirect-reference": 7,
+                "encoding": ("octet-aligned", b"\xca\xfe"),
+            },
+            "json_val": {
+                "direct-reference": "1.2.840.113549.1",
+                "indirect-reference": 7,
+                "encoding": {"octet-aligned": "cafe"},
+            },
+        },
+        # 64: Parameterized ASN.1 types (X.683)
+        {
+            "id": "parameterized_type_envelope",
+            "asn": (
+                "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN "
+                "ShortStr ::= IA5String (SIZE (1..8)) "
+                "Envelope { Payload } ::= SEQUENCE { id INTEGER (0..255), body Payload } "
+                "Msg ::= Envelope { ShortStr } "
+                "END"
+            ),
+            "root": "Msg",
+            "py_val": {"id": 42, "body": "HELLO"},
+            "json_val": {"id": 42, "body": "HELLO"},
+        },
     ]
 
     expanded: list[dict[str, Any]] = []
@@ -596,6 +824,8 @@ def main() -> int:
             "asn1tools 0.169.0 encodes semi-constrained INTEGER (lb..MAX) as unconstrained without subtracting lb (deviating from ITU-T X.691 §13.2.3/§11.7)",
             "asn1tools 0.169.0 emits 0 bytes for top-level NULL instead of a single 0x00 octet (ITU-T X.691 §11.1)",
             "asn1tools 0.169.0 unconditionally aligns APER variable-size BIT/OCTET STRING even when length == 0 (X.691 §10.9.3.3 specifies zero-length bit-fields add no alignment padding)",
+            "asn1tools 0.169.0 prepends a non-canonical 0x00 octet to REAL binary mantissas whose bit-length is an exact multiple of 8 (violating ITU-T X.690 §8.5.7.5 / §11.3.1)",
+            "asn1tools 0.169.0 omits RELATIVE-OID, OID-IRI, DURATION, ISO646String, VideotexString, EMBEDDED PDV, and CHARACTER STRING, and ignores SIZE/FROM constraints on UniversalString",
         ],
         "results": results,
     }

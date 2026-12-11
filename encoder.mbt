@@ -80,6 +80,16 @@ fn matches_default_val(
 ) -> Bool {
   let concrete = resolve_underlying_type(schema, field_type, 0)
   let def_v = default_val_to_per_value(dv, concrete)
+  match (concrete, def_v) {
+    (BitStringNamed(named_bits, sc), BitVal(db, dbl)) =>
+      try {
+        let (vb, vbl) = coerce_named_bitstring(val, named_bits, sc, "")
+        return vbl == dbl && same_bitstrings(vb, db, dbl)
+      } catch {
+        _ => ()
+      }
+    _ => ()
+  }
   match (val, def_v) {
     (StrVal(a), EnumVal(b)) | (EnumVal(a), StrVal(b)) => a == b
     (IntVal(i), RealVal(r)) | (RealVal(r), IntVal(i)) =>

@@ -1,18 +1,20 @@
 {
   "oracle": "asn1tools 0.169.0",
   "library": "SongYZZZ/moon-asn1per",
-  "library_version": "0.2.0",
-  "total_cases": 80,
-  "uper_cases": 40,
-  "aper_cases": 40,
-  "passed": 80,
+  "library_version": "0.3.0",
+  "total_cases": 128,
+  "uper_cases": 64,
+  "aper_cases": 64,
+  "passed": 128,
   "failed": 0,
   "match_rate_pct": 100.0,
   "documented_oracle_quirks": [
     "asn1tools 0.169.0 raises NotImplementedError on extensible BIT STRING SIZE constraints",
     "asn1tools 0.169.0 encodes semi-constrained INTEGER (lb..MAX) as unconstrained without subtracting lb (deviating from ITU-T X.691 §13.2.3/§11.7)",
     "asn1tools 0.169.0 emits 0 bytes for top-level NULL instead of a single 0x00 octet (ITU-T X.691 §11.1)",
-    "asn1tools 0.169.0 unconditionally aligns APER variable-size BIT/OCTET STRING even when length == 0 (X.691 §10.9.3.3 specifies zero-length bit-fields add no alignment padding)"
+    "asn1tools 0.169.0 unconditionally aligns APER variable-size BIT/OCTET STRING even when length == 0 (X.691 §10.9.3.3 specifies zero-length bit-fields add no alignment padding)",
+    "asn1tools 0.169.0 prepends a non-canonical 0x00 octet to REAL binary mantissas whose bit-length is an exact multiple of 8 (violating ITU-T X.690 §8.5.7.5 / §11.3.1)",
+    "asn1tools 0.169.0 omits RELATIVE-OID, OID-IRI, DURATION, ISO646String, VideotexString, EMBEDDED PDV, and CHARACTER STRING, and ignores SIZE/FROM constraints on UniversalString"
   ],
   "results": [
     {
@@ -654,6 +656,390 @@
       "wire_bytes": 9,
       "wire_bits": 72,
       "hex_preview": "5dc000055348414e47"
+    },
+    {
+      "id": "real_pos_zero_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 2,
+      "wire_bits": 9,
+      "hex_preview": "8000"
+    },
+    {
+      "id": "real_pos_zero_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 2,
+      "wire_bits": 16,
+      "hex_preview": "8000"
+    },
+    {
+      "id": "real_integers_1_2_100_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 13,
+      "wire_bits": 97,
+      "hex_preview": "81c0000081c0008081c0010c80"
+    },
+    {
+      "id": "real_integers_1_2_100_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 13,
+      "wire_bits": 104,
+      "hex_preview": "80038000010380010103800219"
+    },
+    {
+      "id": "real_fractions_1_5_neg_3_25_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 13,
+      "wire_bits": 97,
+      "hex_preview": "81c07f8181e07f0681c07e8080"
+    },
+    {
+      "id": "real_fractions_1_5_neg_3_25_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 13,
+      "wire_bits": 104,
+      "hex_preview": "800380ff0303c0fe0d0380fd01"
+    },
+    {
+      "id": "real_decimal_0_1_and_1e_neg10_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 30,
+      "wire_bits": 233,
+      "hex_preview": "84c0648666666666666684c0550dbe6f..."
+    },
+    {
+      "id": "real_decimal_0_1_and_1e_neg10_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 30,
+      "wire_bits": 240,
+      "hex_preview": "800980c90ccccccccccccd0980aa1b7c..."
+    },
+    {
+      "id": "real_two_octet_exponent_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 23,
+      "wire_bits": 177,
+      "hex_preview": "8540ff4180dff9772470298560ff4180..."
+    },
+    {
+      "id": "real_two_octet_exponent_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 23,
+      "wire_bits": 184,
+      "hex_preview": "800a81fe8301bff2ee48e0530ac1fe83..."
+    },
+    {
+      "id": "real_plus_infinity_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 3,
+      "wire_bits": 17,
+      "hex_preview": "80a000"
+    },
+    {
+      "id": "real_plus_infinity_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 3,
+      "wire_bits": 24,
+      "hex_preview": "800140"
+    },
+    {
+      "id": "real_minus_infinity_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 3,
+      "wire_bits": 17,
+      "hex_preview": "80a080"
+    },
+    {
+      "id": "real_minus_infinity_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 3,
+      "wire_bits": 24,
+      "hex_preview": "800141"
+    },
+    {
+      "id": "real_not_a_number_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 3,
+      "wire_bits": 17,
+      "hex_preview": "80a100"
+    },
+    {
+      "id": "real_not_a_number_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 3,
+      "wire_bits": 24,
+      "hex_preview": "800142"
+    },
+    {
+      "id": "oid_sha256_with_rsa_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 11,
+      "wire_bits": 81,
+      "hex_preview": "84954324437b8680808580"
+    },
+    {
+      "id": "oid_sha256_with_rsa_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 11,
+      "wire_bits": 88,
+      "hex_preview": "80092a864886f70d01010b"
+    },
+    {
+      "id": "oid_itu_root_0_0_and_0_39_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 9,
+      "wire_bits": 72,
+      "hex_preview": "010006278100818000"
+    },
+    {
+      "id": "oid_itu_root_0_0_and_0_39_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 9,
+      "wire_bits": 72,
+      "hex_preview": "010006278100818000"
+    },
+    {
+      "id": "oid_joint_root_2_999_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 8,
+      "wire_bits": 57,
+      "hex_preview": "83441b81c2400000"
+    },
+    {
+      "id": "oid_joint_root_2_999_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 8,
+      "wire_bits": 64,
+      "hex_preview": "8006883703848000"
+    },
+    {
+      "id": "oid_64bit_boundary_arc_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 13,
+      "wire_bits": 97,
+      "hex_preview": "85c14040404040404040278080"
+    },
+    {
+      "id": "oid_64bit_boundary_arc_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 13,
+      "wire_bits": 104,
+      "hex_preview": "800b8280808080808080804f01"
+    },
+    {
+      "id": "set_automatic_tags_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 3,
+      "wire_bits": 20,
+      "hex_preview": "e67cb0"
+    },
+    {
+      "id": "set_automatic_tags_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 3,
+      "wire_bits": 22,
+      "hex_preview": "e53d2c"
+    },
+    {
+      "id": "set_explicit_tags_sorted_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 3,
+      "wire_bits": 20,
+      "hex_preview": "ccf970"
+    },
+    {
+      "id": "set_explicit_tags_sorted_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 3,
+      "wire_bits": 22,
+      "hex_preview": "ca7a5c"
+    },
+    {
+      "id": "set_of_bounded_and_unbounded_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 4,
+      "wire_bits": 27,
+      "hex_preview": "ac3903a0"
+    },
+    {
+      "id": "set_of_bounded_and_unbounded_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 4,
+      "wire_bits": 27,
+      "hex_preview": "ac3903a0"
+    },
+    {
+      "id": "named_bitstring_unbounded_strip_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 4,
+      "wire_bits": 28,
+      "hex_preview": "03a00030"
+    },
+    {
+      "id": "named_bitstring_unbounded_strip_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 5,
+      "wire_bits": 33,
+      "hex_preview": "03a0000180"
+    },
+    {
+      "id": "named_bitstring_bounded_strip_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 2,
+      "wire_bits": 16,
+      "hex_preview": "100d"
+    },
+    {
+      "id": "named_bitstring_bounded_strip_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 4,
+      "wire_bits": 27,
+      "hex_preview": "008008a0"
+    },
+    {
+      "id": "bmp_string_cjk_and_ascii_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 18,
+      "wire_bits": 139,
+      "hex_preview": "a9c5a0082cb0e0082008406009000d29..."
+    },
+    {
+      "id": "bmp_string_cjk_and_ascii_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 18,
+      "wire_bits": 144,
+      "hex_preview": "a04e2d00416587004100420300480069..."
+    },
+    {
+      "id": "universal_string_ucs4_emoji_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 27,
+      "wire_bits": 209,
+      "hex_preview": "8180000020800027168000fb40018000..."
+    },
+    {
+      "id": "universal_string_ucs4_emoji_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 27,
+      "wire_bits": 216,
+      "hex_preview": "80030000004100004e2d0001f6800300..."
+    },
+    {
+      "id": "general_graphic_teletex_objdesc_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 26,
+      "wire_bits": 201,
+      "hex_preview": "82a3b2b7169882a3b33c169902aa3a3c..."
+    },
+    {
+      "id": "general_graphic_teletex_objdesc_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 26,
+      "wire_bits": 208,
+      "hex_preview": "800547656e2d31054766782d32055474..."
+    },
+    {
+      "id": "generalized_and_utc_time_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 27,
+      "wire_bits": 213,
+      "hex_preview": "87b260c9b3164c58b06ccd8306168359..."
+    },
+    {
+      "id": "generalized_and_utc_time_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 31,
+      "wire_bits": 248,
+      "hex_preview": "800f3230323631323131303633303030..."
+    },
+    {
+      "id": "date_time_of_day_and_date_time_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 10,
+      "wire_bits": 73,
+      "hex_preview": "a0b6a33c020b6a33c000"
+    },
+    {
+      "id": "date_time_of_day_and_date_time_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 11,
+      "wire_bits": 82,
+      "hex_preview": "a005b519e01005b519e000"
+    },
+    {
+      "id": "external_associated_type_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 14,
+      "wire_bits": 109,
+      "hex_preview": "c0e550c910dee1a02020e81657f0"
+    },
+    {
+      "id": "external_associated_type_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 15,
+      "wire_bits": 120,
+      "hex_preview": "c0072a864886f70d0101074002cafe"
+    },
+    {
+      "id": "parameterized_type_envelope_uper",
+      "variant": "uper",
+      "status": "PASS",
+      "wire_bytes": 6,
+      "wire_bits": 46,
+      "hex_preview": "2a9222cc993c"
+    },
+    {
+      "id": "parameterized_type_envelope_aper",
+      "variant": "aper",
+      "status": "PASS",
+      "wire_bytes": 7,
+      "wire_bits": 56,
+      "hex_preview": "2a8048454c4c4f"
     }
   ]
 }

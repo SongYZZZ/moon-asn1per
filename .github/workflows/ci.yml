@@ -15,6 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify verbatim Apache-2.0 LICENSE SHA-256 and NOTICE
+        run: |
+          echo "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  LICENSE" | sha256sum -c -
+          test -s NOTICE
+
       - uses: hustcer/setup-moonbit@v1.22
 
       - name: Toolchain version
@@ -35,21 +40,40 @@ jobs:
           moon test --target js --deny-warn
           moon test --target wasm-gc --deny-warn
 
-      - name: Build and interface snapshot
+      - name: Release builds across native, js, and wasm-gc + interface snapshot
         run: |
-          moon build
+          moon build --target native --release
+          moon build --target js --release
+          moon build --target wasm-gc --release
           moon info
+          git diff --exit-code pkg.generated.mbti
 
-      - name: CLI smoke tests across all 3 targets
+      - name: Native release CLI subcommand and exit-code verification
         run: |
-          moon run --target native cmd/main -- version
+          BIN="_build/native/release/build/cmd/main/main.exe"
+          if [ ! -f "$BIN" ]; then BIN="_build/native/release/build/cmd/main/main"; fi
+          "$BIN" version
+          "$BIN" help
+          "$BIN" parse-schema "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN R ::= REAL END"
+          "$BIN" validate-schema "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN O ::= OBJECT IDENTIFIER END"
+          "$BIN" encode --variant uper "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN R ::= REAL END" R "1.5"
+          "$BIN" decode --variant uper "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN R ::= REAL END" R "0380ff03"
+          "$BIN" trace --variant aper --format table "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN O ::= OBJECT IDENTIFIER END" O "\"1.2.840.113549.1.1.11\""
+          "$BIN" roundtrip --variant cuper "M DEFINITIONS AUTOMATIC TAGS ::= BEGIN L ::= SET OF INTEGER (0..15) END" L "[12,3,9]"
+          "$BIN" bench 200
+          if "$BIN" unknown-subcommand; then
+            echo "Expected non-zero exit code on invalid CLI input"
+            exit 1
+          fi
+
+      - name: CLI smoke tests across js and wasm-gc targets
+        run: |
           moon run --target js cmd/main -- version
           moon run --target wasm-gc cmd/main -- version
-          moon run --target native cmd/main -- bench 200
 
-      - name: Run all 10 examples
+      - name: Run all 12 examples
         run: |
-          for ex in basic_uper v2x_cam rrc_choice aper_aligned bit_trace extensible_open_type permitted_alphabet fragmentation_16k asn_parser_cli adversarial_budget; do
+          for ex in basic_uper v2x_cam rrc_choice aper_aligned bit_trace extensible_open_type permitted_alphabet fragmentation_16k asn_parser_cli adversarial_budget real_and_oid set_and_strings; do
             echo "=== Running examples/$ex ==="
             moon run "examples/$ex"
           done
@@ -71,11 +95,11 @@ jobs:
       - name: Install asn1tools 0.169.0
         run: pip install --no-cache-dir asn1tools==0.169.0
 
-      - name: Run 80-case UPER & APER differential oracle
+      - name: Run 128-case UPER & APER differential oracle
         run: python3 scripts/diff_asn1tools.py
 
   registry-install:
-    name: Clean mooncakes.io Install (moon add SongYZZZ/moon-asn1per@0.2.0)
+    name: Clean mooncakes.io Install (moon add SongYZZZ/moon-asn1per@0.3.0)
     runs-on: ubuntu-latest
     steps:
       - uses: hustcer/setup-moonbit@v1.22
@@ -86,7 +110,7 @@ jobs:
           moon update
           moon new consumer
           cd consumer
-          moon add SongYZZZ/moon-asn1per@0.2.0
+          moon add SongYZZZ/moon-asn1per@0.3.0
           cat > cmd/main/moon.pkg <<'EOF'
           import {
             "SongYZZZ/moon-asn1per" @per,
@@ -97,13 +121,13 @@ jobs:
           fn main {
             let asn =
               #|Demo DEFINITIONS AUTOMATIC TAGS ::= BEGIN
-              #|  Ping ::= SEQUENCE { seq INTEGER (0..1023), ok BOOLEAN }
+              #|  Ping ::= SEQUENCE { seq INTEGER (0..1023), oid OBJECT IDENTIFIER, val REAL }
               #|END
             let schema = match @per.parse_asn1_module(asn) {
               Ok(s) => s
               Err(e) => abort(e.to_display())
             }
-            let enc = match @per.encode_json_per(schema, "Ping", "{\"seq\":512,\"ok\":true}", @per.variant_uper(), @per.CodecBudget::default()) {
+            let enc = match @per.encode_json_per(schema, "Ping", "{\"seq\":512,\"oid\":\"1.2.840.113549.1.1.11\",\"val\":1.5}", @per.variant_uper(), @per.CodecBudget::default()) {
               Ok(r) => r
               Err(e) => abort(e.to_display())
             }

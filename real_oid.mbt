@@ -36,7 +36,7 @@ pub fn is_negative_zero(v : Double) -> Bool {
 
 ///|
 /// Exact stepwise `ldexp` (`v * 2^exp`) without intermediate power-of-2 overflow/underflow.
-fn scale_pow2(v : Double, exp : Int32) -> Double {
+pub fn scale_pow2(v : Double, exp : Int32) -> Double {
   if v == 0.0 || v.is_nan() || v.is_inf() || exp == 0 {
     return v
   }

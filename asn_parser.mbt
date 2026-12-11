@@ -460,6 +460,7 @@ priv struct ParamApplication {
 priv struct AsnParser {
   tokens : Array[AsnTok]
   mut pos : Int32
+  parsed_types : Array[TypeDef]
   templates : Array[ParamTemplate]
   ioc_classes : Array[IocClass]
   param_apps : Array[ParamApplication]
@@ -471,10 +472,34 @@ fn AsnParser::new(tokens : Array[AsnTok]) -> AsnParser {
   {
     tokens,
     pos: 0,
+    parsed_types: [],
     templates: [],
     ioc_classes: [],
     param_apps: [],
     next_placeholder_id: 0,
+  }
+}
+
+///|
+fn AsnParser::resolve_parsed_type(
+  self : AsnParser,
+  ty : AsnType,
+  depth : Int32,
+) -> AsnType {
+  if depth > 64 {
+    return ty
+  }
+  match ty {
+    Tagged(_, _, inner) => self.resolve_parsed_type(inner, depth + 1)
+    TypeRef(name) => {
+      for i = 0; i < self.parsed_types.length(); i = i + 1 {
+        if self.parsed_types[i].name == name {
+          return self.resolve_parsed_type(self.parsed_types[i].body, depth + 1)
+        }
+      }
+      ty
+    }
+    _ => ty
   }
 }
 
@@ -826,7 +851,9 @@ fn AsnParser::parse_module(self : AsnParser) -> Schema raise {
       continue
     }
     let body = self.parse_type(lhs_name, 0)
-    raw_types.push(TypeDef::new(lhs_name, body))
+    let td = TypeDef::new(lhs_name, body)
+    self.parsed_types.push(td)
+    raw_types.push(td)
   }
   self.expect_keyword("END", module_name)
   match self.peek().kind {
@@ -2185,7 +2212,7 @@ fn AsnParser::parse_default_val(
       }
     LBrace => {
       // Could be OID default `{ iso(1) member-body(2) 840 }` or named-bit set `{ read, exec }`
-      let stripped = strip_outer_tag(field_type)
+      let stripped = self.resolve_parsed_type(field_type, 0)
       match stripped {
         BitStringNamed(named_bits, sc) => {
           let names : Array[PerValue] = []
