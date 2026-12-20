@@ -235,9 +235,9 @@ fn decode_type(
       decode_seq_like(ctx, r, sorted_root, ext, exts, depth, path, "SET")
     }
     SequenceOf(elem, sc) =>
-      decode_sequence_of_like(ctx, r, elem, sc, depth, path, "SEQ_OF")
+      decode_sequence_of_like(ctx, r, elem, sc, depth, path, "SEQ_OF", false)
     SetOf(elem, sc) =>
-      decode_sequence_of_like(ctx, r, elem, sc, depth, path, "SET_OF")
+      decode_sequence_of_like(ctx, r, elem, sc, depth, path, "SET_OF", true)
     Choice(root, ext, exts) =>
       decode_choice(ctx, r, root, ext, exts, depth, path)
   }
@@ -401,6 +401,7 @@ fn read_date_encoding_bits(
   strict : Bool,
   path : String,
 ) -> (Int64, Int32, Int32) raise {
+  let start_off = r.bit_offset()
   let y_choice = read_constrained_whole(r, 0L, 3L, variant, strict, path).to_int()
   let year : Int64 = if y_choice == 0 {
     read_constrained_whole(r, 2005L, 2020L, variant, strict, path)
@@ -413,6 +414,15 @@ fn read_date_encoding_bits(
   }
   let month = read_constrained_whole(r, 1L, 12L, variant, strict, path).to_int()
   let day = read_constrained_whole(r, 1L, 31L, variant, strict, path).to_int()
+  if !is_valid_calendar_date(year, month, day) {
+    raise make_error(
+      Decode,
+      OutOfRange,
+      start_off,
+      path,
+      "decoded invalid calendar DATE (\{year}-\{month}-\{day})",
+    )
+  }
   (year, month, day)
 }
 
@@ -423,9 +433,19 @@ fn read_time_of_day_encoding_bits(
   strict : Bool,
   path : String,
 ) -> (Int32, Int32, Int32) raise {
+  let start_off = r.bit_offset()
   let hh = read_constrained_whole(r, 0L, 24L, variant, strict, path).to_int()
   let mm = read_constrained_whole(r, 0L, 59L, variant, strict, path).to_int()
   let ss = read_constrained_whole(r, 0L, 60L, variant, strict, path).to_int()
+  if hh == 24 && (mm != 0 || ss != 0) {
+    raise make_error(
+      Decode,
+      OutOfRange,
+      start_off,
+      path,
+      "decoded invalid TIME-OF-DAY (\{hh}:\{mm}:\{ss})",
+    )
+  }
   (hh, mm, ss)
 }
 
@@ -733,6 +753,39 @@ fn read_fragmented_bitstring_bits(
 }
 
 ///|
+fn check_decoded_root_size(
+  len : Int32,
+  min : Int32,
+  max_opt : Int32?,
+  start_off : Int32,
+  label : String,
+  path : String,
+) -> Unit raise {
+  if len < min {
+    raise make_error(
+      Decode,
+      OutOfRange,
+      start_off,
+      path,
+      "decoded \{label} length \{len} below root SIZE lower bound \{min}",
+    )
+  }
+  match max_opt {
+    Some(max) =>
+      if len > max {
+        raise make_error(
+          Decode,
+          OutOfRange,
+          start_off,
+          path,
+          "decoded \{label} length \{len} exceeds root SIZE upper bound \{max}",
+        )
+      }
+    None => ()
+  }
+}
+
+///|
 fn decode_bitstring_raw(
   ctx : DecodeCtx,
   r : BitReader,
@@ -746,7 +799,16 @@ fn decode_bitstring_raw(
     Bounded(min, max, ext) => {
       let is_ext = if ext { r.read_bit(path~) } else { false }
       if is_ext || max >= 65536 {
-        read_fragmented_bitstring_bits(r, ctx.variant, ctx.budget, path)
+        let (bs, bl) = read_fragmented_bitstring_bits(
+          r,
+          ctx.variant,
+          ctx.budget,
+          path,
+        )
+        if !is_ext {
+          check_decoded_root_size(bl, min, Some(max), start, "BIT STRING", path)
+        }
+        (bs, bl)
       } else if min == max {
         if max == 0 {
           ([], 0)
@@ -793,11 +855,18 @@ fn decode_bitstring_raw(
         }
       }
     }
-    SemiConstrained(_, ext) => {
-      if ext {
-        let _ = r.read_bit(path~)
+    SemiConstrained(min, ext) => {
+      let is_ext = if ext { r.read_bit(path~) } else { false }
+      let (bs, bl) = read_fragmented_bitstring_bits(
+        r,
+        ctx.variant,
+        ctx.budget,
+        path,
+      )
+      if !is_ext {
+        check_decoded_root_size(bl, min, None, start, "BIT STRING", path)
       }
-      read_fragmented_bitstring_bits(r, ctx.variant, ctx.budget, path)
+      (bs, bl)
     }
     Unbounded =>
       read_fragmented_bitstring_bits(r, ctx.variant, ctx.budget, path)
@@ -820,7 +889,18 @@ fn decode_octetstring_raw(
     Bounded(min, max, ext) => {
       let is_ext = if ext { r.read_bit(path~) } else { false }
       if is_ext || max >= 65536 {
-        read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+        let bs = read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+        if !is_ext {
+          check_decoded_root_size(
+            bs.length(),
+            min,
+            Some(max),
+            start,
+            "OCTET STRING",
+            path,
+          )
+        }
+        bs
       } else if min == max {
         if max == 0 {
           []
@@ -867,11 +947,20 @@ fn decode_octetstring_raw(
         }
       }
     }
-    SemiConstrained(_, ext) => {
-      if ext {
-        let _ = r.read_bit(path~)
+    SemiConstrained(min, ext) => {
+      let is_ext = if ext { r.read_bit(path~) } else { false }
+      let bs = read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+      if !is_ext {
+        check_decoded_root_size(
+          bs.length(),
+          min,
+          None,
+          start,
+          "OCTET STRING",
+          path,
+        )
       }
-      read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
+      bs
     }
     Unbounded => read_fragmented_bytes(r, ctx.variant, ctx.budget, path)
   }
@@ -1038,6 +1127,35 @@ fn decode_restricted_string(
           "invalid UTF-8 byte sequence in \{kind.to_string()}",
         )
     }
+    let mut char_count = 0
+    for _ch in decoded {
+      char_count = char_count + 1
+    }
+    match sc {
+      Bounded(min, max, ext) =>
+        if !ext {
+          check_decoded_root_size(
+            char_count,
+            min,
+            Some(max),
+            start,
+            kind.to_string(),
+            path,
+          )
+        }
+      SemiConstrained(min, ext) =>
+        if !ext {
+          check_decoded_root_size(
+            char_count,
+            min,
+            None,
+            start,
+            kind.to_string(),
+            path,
+          )
+        }
+      Unbounded => ()
+    }
     let rule = match kind {
       UTF8String => "UTF8_STRING"
       _ => kind.to_string()
@@ -1060,7 +1178,22 @@ fn decode_restricted_string(
     Bounded(min, max, ext) => {
       let is_ext = if ext { r.read_bit(path~) } else { false }
       if is_ext || max >= 65536 {
-        read_fragmented_chars(r, eff, ctx.variant, ctx.budget, path)
+        let str = read_fragmented_chars(r, eff, ctx.variant, ctx.budget, path)
+        if !is_ext {
+          let mut char_count = 0
+          for _ch in str {
+            char_count = char_count + 1
+          }
+          check_decoded_root_size(
+            char_count,
+            min,
+            Some(max),
+            start,
+            kind.to_string(),
+            path,
+          )
+        }
+        str
       } else if min == max {
         if max == 0 {
           ""
@@ -1111,11 +1244,24 @@ fn decode_restricted_string(
         }
       }
     }
-    SemiConstrained(_, ext) => {
-      if ext {
-        let _ = r.read_bit(path~)
+    SemiConstrained(min, ext) => {
+      let is_ext = if ext { r.read_bit(path~) } else { false }
+      let str = read_fragmented_chars(r, eff, ctx.variant, ctx.budget, path)
+      if !is_ext {
+        let mut char_count = 0
+        for _ch in str {
+          char_count = char_count + 1
+        }
+        check_decoded_root_size(
+          char_count,
+          min,
+          None,
+          start,
+          kind.to_string(),
+          path,
+        )
       }
-      read_fragmented_chars(r, eff, ctx.variant, ctx.budget, path)
+      str
     }
     Unbounded => read_fragmented_chars(r, eff, ctx.variant, ctx.budget, path)
   }
@@ -1336,16 +1482,23 @@ fn decode_sequence_of_like(
   depth : Int32,
   path : String,
   prefix : String,
+  is_set_of : Bool,
 ) -> PerValue raise {
   let strict = ctx.budget.strict_trailing_zero_bits
   let mut use_fragmented = false
   let mut fixed_len = 0
+  let mut root_min_opt : Int32? = None
+  let mut root_max_opt : Int32? = None
   let len_start = r.bit_offset()
   match sc {
     Bounded(min, max, ext) => {
       let is_ext = if ext { r.read_bit(path~) } else { false }
       if is_ext || max >= 65536 {
         use_fragmented = true
+        if !is_ext {
+          root_min_opt = Some(min)
+          root_max_opt = Some(max)
+        }
       } else if min == max {
         fixed_len = max
       } else {
@@ -1359,9 +1512,10 @@ fn decode_sequence_of_like(
         ).to_int()
       }
     }
-    SemiConstrained(_, ext) => {
-      if ext {
-        let _ = r.read_bit(path~)
+    SemiConstrained(min, ext) => {
+      let is_ext = if ext { r.read_bit(path~) } else { false }
+      if !is_ext {
+        root_min_opt = Some(min)
       }
       use_fragmented = true
     }
@@ -1432,6 +1586,51 @@ fn decode_sequence_of_like(
           "\{prefix} fragment count exceeds max_fragments (\{ctx.budget.max_fragments})",
         )
       }
+    }
+    match root_min_opt {
+      Some(min) =>
+        check_decoded_root_size(
+          items.length(),
+          min,
+          root_max_opt,
+          len_start,
+          if is_set_of {
+            "SET OF"
+          } else {
+            "SEQUENCE OF"
+          },
+          path,
+        )
+      None => ()
+    }
+  }
+  if is_set_of && ctx.variant.is_canonical() && items.length() > 1 {
+    let enc_ctx : EncodeCtx = {
+      schema: ctx.schema,
+      variant: ctx.variant,
+      budget: ctx.budget,
+      record_trace: false,
+      trace: [],
+    }
+    let mut prev_bytes : Array[Byte]? = None
+    for i = 0; i < items.length(); i = i + 1 {
+      let tmp_w = BitWriter::new(ctx.budget)
+      encode_type(enc_ctx, tmp_w, elem, items[i], depth + 1, "\{path}[\{i}]")
+      let cur_bytes = tmp_w.to_raw_bytes()
+      match prev_bytes {
+        Some(pb) =>
+          if compare_padded_octets(pb, cur_bytes) > 0 {
+            raise make_error(
+              Decode,
+              InvalidConstraint,
+              len_start,
+              path,
+              "non-canonical SET OF element ordering in CANONICAL-PER",
+            )
+          }
+        None => ()
+      }
+      prev_bytes = Some(cur_bytes)
     }
   }
   SeqOfVal(items)

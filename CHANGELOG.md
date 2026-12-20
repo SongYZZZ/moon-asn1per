@@ -2,6 +2,18 @@
 
 All notable changes to `SongYZZZ/moon-asn1per` are documented in this file.
 
+## [0.3.1] - 2026-12-20
+
+### Fixed
+- **ITU-T X.691 / X.690 / ISO 8601 / RFC 8259 red-team boundary hardening**:
+  - Enforced `SemiConstrained(min, ext)` (`SIZE (min..MAX)`) and large `Bounded(min, max >= 65536, ext)` root size bounds on PER decode across `BIT STRING`, `OCTET STRING`, `RestrictedString`, `SEQUENCE OF`, and `SET OF` (`decoder.mbt`).
+  - Added strict `CANONICAL-PER` (`CanonicalUper` / `CanonicalAper`) decode verification for `SET OF` padded-octet ascending order (`decoder.mbt`, X.691 §22.1) and ISO 6093 NR3 base-10 decimal `REAL` (`real_oid.mbt`, X.690 §11.3.2).
+  - Enforced X.680 §51.5 character-count `SIZE` bounds on `UTF8String` and non-known-multiplier character strings across `validate_value`, `encode_per`, and `decode_per` while preserving X.691 §30.6 unconstrained octet-length wire framing.
+  - Added Gregorian calendar leap-year day checks and `24:00:00` upper-bound validation on `DATE`, `TIME-OF-DAY`, and `DATE-TIME`, rejected leading zeros in named curly-brace OID arcs (`{ iso(1) member-body(02) }`), and added UTF-16 surrogate-pair (`\uD800..\uDBFF\uDC00..\uDFFF`) JSON string decoding (`real_oid.mbt`, `value.mbt`).
+
+### Added
+- Expanded `redteam_boundary_test.mbt` (**249/249** tests passing across `native`, `js`, and `wasm-gc`), added subpackage `README.md` documentation for `cmd/main` and all 12 `examples/*` packages on Mooncakes, and upgraded CI to `hustcer/setup-moonbit@v1.27`.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

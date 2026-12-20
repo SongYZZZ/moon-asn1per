@@ -78,6 +78,8 @@ pub fn hex_to_bytes(String) -> Result[Array[Byte], PerError]
 
 pub fn is_negative_zero(Double) -> Bool
 
+pub fn is_valid_calendar_date(Int64, Int32, Int32) -> Bool
+
 pub fn json_escape_string(String) -> String
 
 pub fn library_version() -> String

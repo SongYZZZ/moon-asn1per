@@ -20,7 +20,7 @@ jobs:
           echo "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  LICENSE" | sha256sum -c -
           test -s NOTICE
 
-      - uses: hustcer/setup-moonbit@v1.22
+      - uses: hustcer/setup-moonbit@v1.27
 
       - name: Toolchain version
         run: moon version --all
@@ -94,7 +94,7 @@ jobs:
           echo "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  LICENSE" | sha256sum -c -
           test -s NOTICE
 
-      - uses: hustcer/setup-moonbit@v1.22
+      - uses: hustcer/setup-moonbit@v1.27
 
       - uses: actions/setup-python@v5
         with:
@@ -107,10 +107,10 @@ jobs:
         run: python3 scripts/diff_asn1tools.py
 
   registry-install:
-    name: Clean mooncakes.io Install (moon add SongYZZZ/moon-asn1per@0.3.0)
+    name: Clean mooncakes.io Install (moon add SongYZZZ/moon-asn1per@0.3.1)
     runs-on: ubuntu-latest
     steps:
-      - uses: hustcer/setup-moonbit@v1.22
+      - uses: hustcer/setup-moonbit@v1.27
 
       - name: Install from mooncakes.io and run public API on native, js, and wasm-gc
         run: |
@@ -118,7 +118,7 @@ jobs:
           moon update
           moon new consumer
           cd consumer
-          moon add SongYZZZ/moon-asn1per@0.3.0
+          moon add SongYZZZ/moon-asn1per@0.3.1
           echo "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  .mooncakes/SongYZZZ/moon-asn1per/LICENSE" | sha256sum -c -
           cat > cmd/main/moon.pkg <<'EOF'
           import {

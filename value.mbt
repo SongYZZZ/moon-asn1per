@@ -593,16 +593,48 @@ fn JsonParser::parse_string(self : JsonParser) -> String raise {
           code = (code << 4) | nib
           self.pos = self.pos + 1
         }
-        match code.to_char() {
-          Some(c) => sb.write_char(c)
-          None =>
+        if code >= 0xD800 && code <= 0xDBFF {
+          if self.pos + 6 > self.chars.length() ||
+            self.chars[self.pos] != '\\' ||
+            self.chars[self.pos + 1] != 'u' {
             raise make_error(
               JsonParse,
               SyntaxError,
               self.pos - 4,
               "",
-              "invalid Unicode scalar value in \\uXXXX escape",
+              "unpaired UTF-16 high surrogate in \\uXXXX escape",
             )
+          }
+          self.pos = self.pos + 2
+          let mut low = 0
+          for _k = 0; _k < 4; _k = _k + 1 {
+            let nib = hex_nibble(self.chars[self.pos], self.pos)
+            low = (low << 4) | nib
+            self.pos = self.pos + 1
+          }
+          if low < 0xDC00 || low > 0xDFFF {
+            raise make_error(
+              JsonParse,
+              SyntaxError,
+              self.pos - 4,
+              "",
+              "expected UTF-16 low surrogate in 0xDC00..0xDFFF",
+            )
+          }
+          let scalar = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+          sb.write_char(scalar.to_char().unwrap())
+        } else {
+          match code.to_char() {
+            Some(c) => sb.write_char(c)
+            None =>
+              raise make_error(
+                JsonParse,
+                SyntaxError,
+                self.pos - 4,
+                "",
+                "invalid Unicode scalar value in \\uXXXX escape",
+              )
+          }
         }
       } else {
         raise make_error(
@@ -1512,6 +1544,11 @@ fn validate_val_inner(
         }
         check_size_value(char_count, sc, budget, path)
       } else {
+        let mut char_count = 0
+        for _ch in s {
+          char_count = char_count + 1
+        }
+        check_size_value(char_count, sc, budget, path)
         let bytes = @utf8.encode(s).to_array()
         if bytes.length() > budget.max_string_len {
           raise make_error(

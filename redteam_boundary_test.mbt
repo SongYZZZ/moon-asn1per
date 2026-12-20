@@ -463,4 +463,134 @@ test "redteam boundary: X.691 §15.1 BASIC-PER accepts non-canonical REAL forms 
   assert_true(
     decode_per(s, "R", exp_fmt3_wire, variant_cuper(), budget) is Err(_),
   )
+
+  // 4) ISO 6093 NR2 decimal REAL (header 0x02, "1,5") accepted in BASIC-PER, rejected in CANONICAL-PER
+  let nr2_wire : Array[Byte] = [b'\x04', b'\x02', b'1', b',', b'5']
+  match decode_per(s, "R", nr2_wire, variant_uper(), budget) {
+    Ok(PerValue::RealVal(v)) => assert_eq(v, 1.5)
+    _ => abort("expected BASIC-PER to decode ISO 6093 NR2 decimal REAL = 1.5")
+  }
+  assert_true(decode_per(s, "R", nr2_wire, variant_cuper(), budget) is Err(_))
+}
+
+///|
+test "redteam boundary: SemiConstrained SIZE (min..MAX) decode enforcement, CANONICAL SET OF order, UTF8String SIZE, calendar DATE, named OID leading zero, and JSON UTF-16 surrogates" {
+  let s = must_parse_schema(
+    (
+      #|RedTeamExtra DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+      #|  SemiOct ::= OCTET STRING (SIZE (3..MAX))
+      #|  SemiBit ::= BIT STRING (SIZE (4..MAX))
+      #|  SemiSeq ::= SEQUENCE (SIZE (2..MAX)) OF INTEGER (0..15)
+      #|  SetNums ::= SET OF INTEGER (0..15)
+      #|  UtfBounded ::= UTF8String (SIZE (2..4))
+      #|  CalDate ::= DATE
+      #|  Tod ::= TIME-OF-DAY
+      #|  Oid ::= OBJECT IDENTIFIER
+      #|END
+    ),
+  )
+  let budget = CodecBudget::default()
+
+  // 1) Semi-constrained decode rejects below-minimum lengths (2 < 3 octets, 3 < 4 bits, 1 < 2 items)
+  assert_true(
+    decode_per(
+      s,
+      "SemiOct",
+      [b'\x02', b'\xAA', b'\xBB'],
+      variant_uper(),
+      budget,
+    )
+    is Err(_),
+  )
+  assert_true(
+    decode_per(s, "SemiBit", [b'\x03', b'\xA0'], variant_uper(), budget)
+    is Err(_),
+  )
+  assert_true(
+    decode_per(s, "SemiSeq", [b'\x01', b'\x90'], variant_uper(), budget)
+    is Err(_),
+  )
+
+  // 2) CANONICAL-PER SET OF rejects unsorted wire elements while BASIC-PER accepts them
+  let unsorted_wire = encode_json_per(
+      s,
+      "SetNums",
+      "[12, 3]",
+      variant_uper(),
+      budget,
+    ).unwrap().bytes
+  assert_true(
+    decode_per(s, "SetNums", unsorted_wire, variant_uper(), budget) is Ok(_),
+  )
+  assert_true(
+    decode_per(s, "SetNums", unsorted_wire, variant_cuper(), budget) is Err(_),
+  )
+  let sorted_wire = encode_json_per(
+      s,
+      "SetNums",
+      "[12, 3]",
+      variant_cuper(),
+      budget,
+    ).unwrap().bytes
+  assert_true(
+    decode_per(s, "SetNums", sorted_wire, variant_cuper(), budget) is Ok(_),
+  )
+
+  // 3) UTF8String SIZE (2..4) counts Unicode scalar characters (including JSON UTF-16 surrogate pairs)
+  let ok_surrogate = encode_json_per(
+    s,
+    "UtfBounded",
+    "\"A\\uD83D\\uDE80\"",
+    variant_uper(),
+    budget,
+  )
+  assert_true(ok_surrogate is Ok(_))
+  let dec_surrogate = decode_per(
+    s,
+    "UtfBounded",
+    ok_surrogate.unwrap().bytes,
+    variant_uper(),
+    budget,
+  ).unwrap()
+  assert_true(per_value_equal(dec_surrogate, PerValue::StrVal("A🚀")))
+  assert_true(
+    encode_json_per(s, "UtfBounded", "\"A\"", variant_uper(), budget) is Err(_),
+  )
+  assert_true(
+    encode_json_per(s, "UtfBounded", "\"ABCDE\"", variant_uper(), budget)
+    is Err(_),
+  )
+  assert_true(parse_json_value("\"\\uD83D\"") is Err(_))
+
+  // 4) Calendar DATE & TIME-OF-DAY boundary checks (leap year 2024-02-29 ok, 2025-02-29 & 2026-04-31 rejected; 24:00:00 ok, 24:01:00 rejected)
+  assert_true(
+    encode_json_per(s, "CalDate", "\"2024-02-29\"", variant_uper(), budget)
+    is Ok(_),
+  )
+  assert_true(
+    encode_json_per(s, "CalDate", "\"2025-02-29\"", variant_uper(), budget)
+    is Err(_),
+  )
+  assert_true(
+    encode_json_per(s, "CalDate", "\"2026-04-31\"", variant_uper(), budget)
+    is Err(_),
+  )
+  assert_true(
+    encode_json_per(s, "Tod", "\"24:00:00\"", variant_uper(), budget) is Ok(_),
+  )
+  assert_true(
+    encode_json_per(s, "Tod", "\"24:01:00\"", variant_uper(), budget) is Err(_),
+  )
+
+  // 5) Named OID arc leading zero rejected ("{ iso(1) member-body(02) }")
+  assert_true(
+    encode_json_per(
+      s,
+      "Oid",
+      "\"{ iso(1) member-body(02) }\"",
+      variant_uper(),
+      budget,
+    )
+    is Err(_),
+  )
 }

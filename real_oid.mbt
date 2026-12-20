@@ -423,7 +423,7 @@ pub fn decode_real_octets(
       )
     }
   } else {
-    // Decimal ISO 6093 NR1 (0x01), NR2 (0x02), NR3 (0x03) per X.690 §8.5.8
+    // Decimal ISO 6093 NR1 (0x01), NR2 (0x02), NR3 (0x03) per X.690 §8.5.8 & §11.3.2
     if (b0 != 0x01 && b0 != 0x02 && b0 != 0x03) || len < 2 {
       raise make_error(
         Decode,
@@ -431,6 +431,15 @@ pub fn decode_real_octets(
         bit_offset,
         path,
         "invalid decimal REAL ISO 6093 header 0x\{bytes_to_hex([octets[0]])}",
+      )
+    }
+    if canonical && (b0 != 0x03 || octets[1] == b' ' || octets[1] == b'+') {
+      raise make_error(
+        Decode,
+        InvalidConstraint,
+        bit_offset,
+        path,
+        "non-canonical ISO 6093 decimal REAL in CANONICAL-PER (expected NR3 without leading space or '+')",
       )
     }
     let sb = StringBuilder()
@@ -468,6 +477,15 @@ pub fn decode_real_octets(
         saw_digit = true
       }
       if ch == ',' {
+        if canonical {
+          raise make_error(
+            Decode,
+            InvalidConstraint,
+            bit_offset,
+            path,
+            "comma decimal mark is non-canonical in CANONICAL-PER REAL",
+          )
+        }
         sb.write_char('.')
       } else {
         sb.write_char(ch)
@@ -843,6 +861,15 @@ fn parse_curly_oid_arcs(
             "malformed named arc '\{name}(...)' in OID literal",
           )
         }
+        if digits.length() > 1 && digits[0] == 0 {
+          raise make_error(
+            stage,
+            InvalidConstraint,
+            offset,
+            path,
+            "leading zero in named OID arc '\{name}(...)'",
+          )
+        }
         i = i + 1
         arcs.push(digits)
       } else if name == "itu-t" || name == "ccitt" || name == "recommendation" {
@@ -1140,6 +1167,27 @@ pub fn validate_iri_syntax(
 }
 
 ///|
+/// Return true when `(year, month, day)` is a valid Gregorian calendar date.
+pub fn is_valid_calendar_date(year : Int64, month : Int32, day : Int32) -> Bool {
+  if month < 1 || month > 12 || day < 1 {
+    return false
+  }
+  let max_day = if month == 2 {
+    let is_leap = year % 4L == 0L && (year % 100L != 0L || year % 400L == 0L)
+    if is_leap {
+      29
+    } else {
+      28
+    }
+  } else if month == 4 || month == 6 || month == 9 || month == 11 {
+    30
+  } else {
+    31
+  }
+  day <= max_day
+}
+
+///|
 /// Parse an ISO 8601 `DATE` string (`"YYYY-MM-DD"`, or signed `"-YYYY-MM-DD"` / `"+YYYYY-MM-DD"`)
 /// into `(year, month, day)` for ITU-T X.691 §31.3.1 `DATE-ENCODING`.
 pub fn parse_asn1_date(
@@ -1179,8 +1227,17 @@ pub fn parse_asn1_date(
         "invalid year digit in DATE '\{s}'",
       )
     }
-    year = year * 10L + (chars[idx].to_int() - '0'.to_int()).to_int64()
     y_digits = y_digits + 1
+    if y_digits > 9 {
+      raise make_error(
+        stage,
+        IntegerOverflow,
+        offset,
+        path,
+        "DATE year exceeds 9 digits in '\{s}'",
+      )
+    }
+    year = year * 10L + (chars[idx].to_int() - '0'.to_int()).to_int64()
     idx = idx + 1
   }
   if y_digits < 4 ||
@@ -1216,13 +1273,13 @@ pub fn parse_asn1_date(
   }
   let month = (m1.to_int() - '0'.to_int()) * 10 + (m2.to_int() - '0'.to_int())
   let day = (d1.to_int() - '0'.to_int()) * 10 + (d2.to_int() - '0'.to_int())
-  if month < 1 || month > 12 || day < 1 || day > 31 {
+  if !is_valid_calendar_date(year, month, day) {
     raise make_error(
       stage,
       OutOfRange,
       offset,
       path,
-      "DATE month (\{month}) or day (\{day}) out of range",
+      "invalid calendar DATE (\{year}-\{month}-\{day})",
     )
   }
   (year, month, day)
@@ -1299,7 +1356,13 @@ pub fn parse_asn1_time_of_day(
     (chars[4].to_int() - '0'.to_int())
   let ss = (chars[6].to_int() - '0'.to_int()) * 10 +
     (chars[7].to_int() - '0'.to_int())
-  if hh < 0 || hh > 24 || mm < 0 || mm > 59 || ss < 0 || ss > 60 {
+  if hh < 0 ||
+    hh > 24 ||
+    mm < 0 ||
+    mm > 59 ||
+    ss < 0 ||
+    ss > 60 ||
+    (hh == 24 && (mm != 0 || ss != 0)) {
     raise make_error(
       stage,
       OutOfRange,

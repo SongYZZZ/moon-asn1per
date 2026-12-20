@@ -1239,6 +1239,33 @@ fn encode_restricted_string(
   if !kind.is_known_multiplier() && !kind.is_visible_time() {
     // X.691 §30.6: non-known-multiplier character strings (UTF8String, GeneralString,
     // GraphicString, TeletexString, VideotexString, ObjectDescriptor)
+    let mut char_count = 0
+    for _ch in s {
+      char_count = char_count + 1
+    }
+    match sc {
+      Bounded(min, max, ext) =>
+        if !ext && (char_count < min || char_count > max) {
+          raise make_error(
+            Encode,
+            OutOfRange,
+            w.bit_length(),
+            path,
+            "\{kind.to_string()} length \{char_count} outside SIZE (\{min}..\{max})",
+          )
+        }
+      SemiConstrained(min, ext) =>
+        if !ext && char_count < min {
+          raise make_error(
+            Encode,
+            OutOfRange,
+            w.bit_length(),
+            path,
+            "\{kind.to_string()} length \{char_count} below SIZE (\{min}..MAX)",
+          )
+        }
+      Unbounded => ()
+    }
     let bytes = @utf8.encode(s).to_array()
     if bytes.length() > ctx.budget.max_string_len {
       raise make_error(
