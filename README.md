@@ -6,7 +6,7 @@ Pure MoonBit **ITU-T X.691 (02/2021) | ISO/IEC 8825-2 ASN.1 Packed Encoding Rule
 
 - **Standard Target & Conformance**: Targets all built-in ASN.1 data types and `BASIC-PER` / `CANONICAL-PER` (`UPER`, `APER`, `CUPER`, `CAPER`) encoding rules specified in **ITU-T Recommendation X.691 (02/2021) | ISO/IEC 8825-2**, without excluding required X.691 types; any deviation from X.691 is treated as a defect. Clause-by-clause implementation and verification status is documented in [docs/CONFORMANCE.md](./docs/CONFORMANCE.md), and end-to-end requirement verification is tracked in [docs/REQUIREMENTS_TRACEABILITY.md](./docs/REQUIREMENTS_TRACEABILITY.md).
 - **Zero external third-party dependencies** (only `moonbitlang/core` built-in packages, zero C FFI).
-- **Verified across all 3 MoonBit targets**: `native`, `js`, and `wasm-gc` (`249/249` tests passing and Debug & `--release` builds succeeding on all 3 targets with `--deny-warn` under `moonc v1.0.0-rc2+ca74ebe6d`).
+- **Verified across all 3 MoonBit targets**: `native`, `js`, and `wasm-gc` (`252/252` tests passing and Debug & `--release` builds succeeding on all 3 targets with `--deny-warn` under `moonc v1.0.0-rc3+59b6157b9`).
 - **Externally cross-checked**: `128/128` (`100.0%`) differential pass against Python `asn1tools 0.169.0` across `64` UPER + `64` APER cases (covering `REAL`, `OBJECT IDENTIFIER`, `SET` automatic/explicit tags, `SET OF`, `BMPString`, `UniversalString`, `GeneralizedTime`, `UTCTime`, `DATE`/`TIME-OF-DAY`/`DATE-TIME`, named-bit `BIT STRING`, parameterized types, 16K/32K fragmentation, `FROM(...)` alphabets, `[[ ... ]]` extension groups, V2X CAM, 5G NR RRC, S1AP, and Aviation CPDLC).
 
 ## Installation
@@ -125,11 +125,11 @@ Run any example with `moon run examples/<name>`:
 11. `examples/real_and_oid` — ITU-T X.691 §15 `REAL` (binary, decimal `base(10)`, `-0.0`, `±INF`, `NaN`) and §24–§26 `OBJECT IDENTIFIER` / `RELATIVE-OID` / `OID-IRI`
 12. `examples/set_and_strings` — `SET` canonical tag ordering, `SET OF` Canonical-PER sorting, `BMPString`/`UniversalString`/`GeneralizedTime`, named-bit `BIT STRING`, and parameterized ASN.1 types
 
-## Verification Summary (Measured on `v0.3.0`)
+## Verification Summary (Measured on `v0.3.2`)
 
-- **Toolchain**: `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d` (`native`, `js`, `wasm-gc`).
-- **Effective MoonBit LOC**: `18,485` non-empty, non-comment lines across `49` `.mbt` files (`12,375` core, `5,375` tests, `20` CLI entrypoints, `715` examples).
-- **Unit, Red-Team Boundary, Property & Adversarial Tests**: `248/248` passing on `native`, `js`, and `wasm-gc` (`--deny-warn`), including closed-interval `[lb, ub]` / `lb-1` / `ub+1`, `BASIC-PER` vs `CANONICAL-PER` `REAL` canonical checks, and 16K–64K fragmentation boundary suites, `1,200` fixed-seed randomized property iterations, and `300` fuzz buffers + full truncation/bit-flip sweeps.
+- **Toolchain**: `moon 0.1.20261218` / `moonc v1.0.0-rc3+59b6157b9` (`native`, `js`, `wasm-gc`).
+- **Effective MoonBit LOC**: `20,002` non-empty, non-comment lines across `50` `.mbt` files (`13,594` core, `5,673` tests, `20` CLI entrypoints, `715` examples).
+- **Unit, Red-Team Boundary, Property & Adversarial Tests**: `252/252` passing on `native`, `js`, and `wasm-gc` (`--deny-warn`), including `.asn` named integer value constant resolution, strict X.680/X.690 `GeneralizedTime`/`UTCTime`/`DURATION`/`TIME` validation, closed-interval `[lb, ub]` / `lb-1` / `ub+1`, `BASIC-PER` vs `CANONICAL-PER` `REAL` canonical checks, and 16K–64K fragmentation boundary suites, `1,200` fixed-seed randomized property iterations, and `300` fuzz buffers + full truncation/bit-flip sweeps.
 - **External Differential Oracle (`scripts/diff_asn1tools.py`)**: `128/128` (`100.0%`) pass vs `asn1tools 0.169.0` (`64` UPER + `64` APER). See [docs/interop-results.json](./docs/interop-results.json).
 - **Release Throughput (`bench 5000`, 20,000 V2X CAM-lite ops)**: `53,990 ops/s` (`native`), `52,589 ops/s` (`wasm-gc`), `45,849 ops/s` (`js`). See [docs/BENCHMARKS.md](./docs/BENCHMARKS.md).
 

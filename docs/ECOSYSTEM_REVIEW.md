@@ -1,8 +1,8 @@
 # Ecosystem Deduplication & Positioning Review (`docs/ECOSYSTEM_REVIEW.md`)
 
-## Dual-Registry Deduplication Audit (2026-12-09 initial, 2026-12-20 re-verified)
+## Dual-Registry Deduplication Audit (2026-12-09 initial, 2026-12-26 re-verified)
 
-Prior to implementation and again on 2026-12-20, both the **Mooncakes registry** (`moon search`) and **GitHub MoonBit repositories** were audited for existing ASN.1 Packed Encoding Rules (ITU-T X.691 / UPER / APER) implementations.
+Prior to implementation and again on 2026-12-26, both the **Mooncakes registry** (`moon search`) and **GitHub MoonBit repositories** were audited for existing ASN.1 Packed Encoding Rules (ITU-T X.691 / UPER / APER) implementations.
 
 - **Search queries**: `x691`, `x.691`, `uper`, `aper`, `asn1per`, `packed encoding rules`, `asn.1`, `asn1`.
 - **X.691 / UPER / APER hits**: **0** on Mooncakes (`0 / 4,353`) and **0** on GitHub.

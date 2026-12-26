@@ -464,6 +464,7 @@ priv struct AsnParser {
   templates : Array[ParamTemplate]
   ioc_classes : Array[IocClass]
   param_apps : Array[ParamApplication]
+  int_constants : Array[(String, Int64)]
   mut next_placeholder_id : Int32
 }
 
@@ -476,7 +477,46 @@ fn AsnParser::new(tokens : Array[AsnTok]) -> AsnParser {
     templates: [],
     ioc_classes: [],
     param_apps: [],
+    int_constants: [],
     next_placeholder_id: 0,
+  }
+}
+
+///|
+fn AsnParser::find_int_constant(self : AsnParser, name : String) -> Int64? {
+  for i = 0; i < self.int_constants.length(); i = i + 1 {
+    if self.int_constants[i].0 == name {
+      return Some(self.int_constants[i].1)
+    }
+  }
+  None
+}
+
+///|
+fn AsnParser::expect_int_value(self : AsnParser, path : String) -> Int64 raise {
+  let tok = self.advance()
+  match tok.kind {
+    Number(v) => v
+    Ident(name) =>
+      match self.find_int_constant(name) {
+        Some(v) => v
+        None =>
+          raise make_error(
+            SchemaParse,
+            UnknownTypeRef,
+            tok.offset,
+            path,
+            "undefined integer value reference '\{name}'",
+          )
+      }
+    _ =>
+      raise make_error(
+        SchemaParse,
+        SyntaxError,
+        tok.offset,
+        path,
+        "expected integer literal or defined integer constant",
+      )
   }
 }
 
@@ -835,6 +875,37 @@ fn AsnParser::parse_module(self : AsnParser) -> Schema raise {
         }
         match self.peek().kind {
           LBrace => self.skip_braced_block(lhs_name)
+          Number(v) => {
+            if self.find_int_constant(lhs_name) is Some(_) {
+              raise make_error(
+                SchemaParse,
+                DuplicateDefinition,
+                self.peek().offset,
+                lhs_name,
+                "duplicate integer value assignment '\{lhs_name}'",
+              )
+            }
+            let _ = self.advance()
+            self.int_constants.push((lhs_name, v))
+          }
+          Ident(ref_name) => {
+            let _ = self.advance()
+            match self.find_int_constant(ref_name) {
+              Some(v) => {
+                if self.find_int_constant(lhs_name) is Some(_) {
+                  raise make_error(
+                    SchemaParse,
+                    DuplicateDefinition,
+                    self.peek().offset,
+                    lhs_name,
+                    "duplicate integer value assignment '\{lhs_name}'",
+                  )
+                }
+                self.int_constants.push((lhs_name, v))
+              }
+              None => ()
+            }
+          }
           _ => {
             let _ = self.advance()
           }
@@ -1775,7 +1846,7 @@ fn AsnParser::parse_optional_int_constraint(
     is_min = true
     0L
   } else {
-    self.expect_number(path)
+    self.expect_int_value(path)
   }
   let mut is_semi = false
   let mut ub = lb
@@ -1786,7 +1857,7 @@ fn AsnParser::parse_optional_int_constraint(
         let _ = self.advance()
         is_semi = true
       } else {
-        ub = self.expect_number(path)
+        ub = self.expect_int_value(path)
       }
     }
     _ => ()
@@ -1840,7 +1911,7 @@ fn AsnParser::parse_size_inner(
   path : String,
 ) -> SizeConstraint raise {
   self.expect_lparen(path)
-  let min64 = self.expect_number(path)
+  let min64 = self.expect_int_value(path)
   if min64 < 0L || min64 > 2147483647L {
     raise make_error(
       SchemaParse,
@@ -1860,7 +1931,7 @@ fn AsnParser::parse_size_inner(
         let _ = self.advance()
         is_semi = true
       } else {
-        let max64 = self.expect_number(path)
+        let max64 = self.expect_int_value(path)
         if max64 < 0L || max64 > 2147483647L {
           raise make_error(
             SchemaParse,
@@ -2308,7 +2379,11 @@ fn AsnParser::parse_default_val(
       } else if s == "NOT-A-NUMBER" {
         DefReal(real_nan())
       } else {
-        DefIdent(s)
+        let stripped = self.resolve_parsed_type(field_type, 0)
+        match (stripped, self.find_int_constant(s)) {
+          (Integer(_), Some(v)) => DefInt(v)
+          _ => DefIdent(s)
+        }
       }
     _ =>
       raise make_error(

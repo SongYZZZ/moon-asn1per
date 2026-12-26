@@ -390,6 +390,11 @@ fn decode_time_utf8(
         "invalid UTF-8 byte sequence in \{rule}",
       )
   }
+  if rule == "DURATION" {
+    validate_duration_syntax(s, Decode, start, path)
+  } else if rule == "TIME" {
+    validate_time_syntax(s, Decode, start, path)
+  }
   ctx.push_trace(path, start, r.bit_offset(), rule, s)
   StrVal(s)
 }
@@ -1264,6 +1269,19 @@ fn decode_restricted_string(
       str
     }
     Unbounded => read_fragmented_chars(r, eff, ctx.variant, ctx.budget, path)
+  }
+  match kind {
+    GeneralizedTime =>
+      validate_generalized_time(
+        s,
+        ctx.variant.is_canonical(),
+        Decode,
+        start,
+        path,
+      )
+    UTCTime =>
+      validate_utc_time(s, ctx.variant.is_canonical(), Decode, start, path)
+    _ => ()
   }
   ctx.push_trace(
     path,

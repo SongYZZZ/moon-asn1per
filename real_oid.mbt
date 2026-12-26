@@ -1471,3 +1471,807 @@ pub fn normalize_named_bitstring(
   }
   (out, eff_len)
 }
+
+///|
+fn parse_fixed_digits(
+  chars : Array[Char],
+  start : Int32,
+  count : Int32,
+) -> Int32? {
+  if start + count > chars.length() {
+    return None
+  }
+  let mut acc = 0
+  for i = 0; i < count; i = i + 1 {
+    let c = chars[start + i]
+    if c < '0' || c > '9' {
+      return None
+    }
+    acc = acc * 10 + (c.to_int() - '0'.to_int())
+  }
+  Some(acc)
+}
+
+///|
+/// Validate ITU-T X.680 §46 & X.690 §11.7 `GeneralizedTime` syntax, calendar date,
+/// timezone suffix, and `CANONICAL-PER` UTC `'Z'` / fractional-second rules.
+pub fn validate_generalized_time(
+  s : String,
+  canonical : Bool,
+  stage : PerErrorStage,
+  offset : Int32,
+  path : String,
+) -> Unit raise {
+  let chars : Array[Char] = []
+  for ch in s {
+    chars.push(ch)
+  }
+  let n = chars.length()
+  if n < 10 {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "GeneralizedTime '\{s}' must begin with YYYYMMDDHH",
+    )
+  }
+  let year = match parse_fixed_digits(chars, 0, 4) {
+    Some(v) => v
+    None =>
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "GeneralizedTime '\{s}' has invalid 4-digit year",
+      )
+  }
+  let month = match parse_fixed_digits(chars, 4, 2) {
+    Some(v) => v
+    None =>
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "GeneralizedTime '\{s}' has invalid 2-digit month",
+      )
+  }
+  let day = match parse_fixed_digits(chars, 6, 2) {
+    Some(v) => v
+    None =>
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "GeneralizedTime '\{s}' has invalid 2-digit day",
+      )
+  }
+  if !is_valid_calendar_date(year.to_int64(), month, day) {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "GeneralizedTime '\{s}' contains invalid calendar date",
+    )
+  }
+  let hour = match parse_fixed_digits(chars, 8, 2) {
+    Some(v) => v
+    None =>
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "GeneralizedTime '\{s}' has invalid 2-digit hour",
+      )
+  }
+  if hour > 23 {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "GeneralizedTime hour \{hour} outside 00..23",
+    )
+  }
+  let mut idx = 10
+  let mut has_min = false
+  let mut has_sec = false
+  if idx + 2 <= n &&
+    chars[idx] >= '0' &&
+    chars[idx] <= '9' &&
+    chars[idx + 1] >= '0' &&
+    chars[idx + 1] <= '9' {
+    let mm = parse_fixed_digits(chars, idx, 2).unwrap()
+    if mm > 59 {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "GeneralizedTime minute \{mm} outside 00..59",
+      )
+    }
+    has_min = true
+    idx = idx + 2
+    if idx + 2 <= n &&
+      chars[idx] >= '0' &&
+      chars[idx] <= '9' &&
+      chars[idx + 1] >= '0' &&
+      chars[idx + 1] <= '9' {
+      let ss = parse_fixed_digits(chars, idx, 2).unwrap()
+      if ss > 60 {
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "GeneralizedTime second \{ss} outside 00..60",
+        )
+      }
+      has_sec = true
+      idx = idx + 2
+    }
+  }
+  if canonical && (!has_min || !has_sec) {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "CANONICAL-PER GeneralizedTime must include MM and SS fields",
+    )
+  }
+  // Optional fractional time unit
+  if idx < n && (chars[idx] == '.' || chars[idx] == ',') {
+    let sep = chars[idx]
+    if canonical && sep != '.' {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "CANONICAL-PER GeneralizedTime must use '.' decimal point",
+      )
+    }
+    idx = idx + 1
+    let frac_start = idx
+    while idx < n && chars[idx] >= '0' && chars[idx] <= '9' {
+      idx = idx + 1
+    }
+    if idx == frac_start {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "GeneralizedTime decimal point requires at least one fractional digit",
+      )
+    }
+    if canonical && chars[idx - 1] == '0' {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "CANONICAL-PER GeneralizedTime cannot have trailing '0' in fractional seconds",
+      )
+    }
+  }
+  // Timezone suffix: empty (Basic only), 'Z', or ('+'|'-')HH[MM] (Basic only)
+  if idx == n {
+    if canonical {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "CANONICAL-PER GeneralizedTime must terminate with 'Z'",
+      )
+    }
+    return
+  }
+  if chars[idx] == 'Z' {
+    if idx + 1 != n {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "unexpected trailing characters after 'Z' in GeneralizedTime",
+      )
+    }
+    return
+  }
+  if chars[idx] == '+' || chars[idx] == '-' {
+    if canonical {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "CANONICAL-PER GeneralizedTime must use UTC 'Z' rather than local offset",
+      )
+    }
+    idx = idx + 1
+    let tz_h = match parse_fixed_digits(chars, idx, 2) {
+      Some(v) => v
+      None =>
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "invalid timezone offset hour in GeneralizedTime",
+        )
+    }
+    if tz_h > 23 {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "GeneralizedTime timezone hour \{tz_h} outside 00..23",
+      )
+    }
+    idx = idx + 2
+    if idx < n {
+      let tz_m = match parse_fixed_digits(chars, idx, 2) {
+        Some(v) => v
+        None =>
+          raise make_error(
+            stage,
+            InvalidConstraint,
+            offset,
+            path,
+            "invalid timezone offset minute in GeneralizedTime",
+          )
+      }
+      if tz_m > 59 {
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "GeneralizedTime timezone minute \{tz_m} outside 00..59",
+        )
+      }
+      idx = idx + 2
+    }
+    if idx != n {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "unexpected trailing characters in GeneralizedTime '\{s}'",
+      )
+    }
+    return
+  }
+  raise make_error(
+    stage,
+    InvalidConstraint,
+    offset,
+    path,
+    "malformed GeneralizedTime '\{s}'",
+  )
+}
+
+///|
+/// Validate ITU-T X.680 §47 & X.690 §11.8 `UTCTime` syntax (`YYMMDDHHMM[SS](Z|±HHMM)`).
+pub fn validate_utc_time(
+  s : String,
+  canonical : Bool,
+  stage : PerErrorStage,
+  offset : Int32,
+  path : String,
+) -> Unit raise {
+  let chars : Array[Char] = []
+  for ch in s {
+    chars.push(ch)
+  }
+  let n = chars.length()
+  if n < 11 {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "UTCTime '\{s}' must contain YYMMDDHHMM[SS] and timezone suffix",
+    )
+  }
+  let yy = match parse_fixed_digits(chars, 0, 2) {
+    Some(v) => v
+    None =>
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "UTCTime '\{s}' has invalid 2-digit year",
+      )
+  }
+  let month = match parse_fixed_digits(chars, 2, 2) {
+    Some(v) => v
+    None =>
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "UTCTime '\{s}' has invalid 2-digit month",
+      )
+  }
+  let day = match parse_fixed_digits(chars, 4, 2) {
+    Some(v) => v
+    None =>
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "UTCTime '\{s}' has invalid 2-digit day",
+      )
+  }
+  if !is_valid_calendar_date(2000L + yy.to_int64(), month, day) {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "UTCTime '\{s}' contains invalid calendar date",
+    )
+  }
+  let hh = match parse_fixed_digits(chars, 6, 2) {
+    Some(v) => v
+    None =>
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "UTCTime '\{s}' has invalid 2-digit hour",
+      )
+  }
+  let mm = match parse_fixed_digits(chars, 8, 2) {
+    Some(v) => v
+    None =>
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "UTCTime '\{s}' has invalid 2-digit minute",
+      )
+  }
+  if hh > 23 || mm > 59 {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "UTCTime clock \{hh}:\{mm} out of range",
+    )
+  }
+  let mut idx = 10
+  let mut has_sec = false
+  if idx + 2 <= n &&
+    chars[idx] >= '0' &&
+    chars[idx] <= '9' &&
+    chars[idx + 1] >= '0' &&
+    chars[idx + 1] <= '9' {
+    let ss = parse_fixed_digits(chars, idx, 2).unwrap()
+    if ss > 59 {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "UTCTime second \{ss} outside 00..59",
+      )
+    }
+    has_sec = true
+    idx = idx + 2
+  }
+  if canonical && !has_sec {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "CANONICAL-PER UTCTime must include 2-digit seconds",
+    )
+  }
+  if idx >= n {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "UTCTime '\{s}' requires explicit 'Z' or '±HHMM' timezone",
+    )
+  }
+  if chars[idx] == 'Z' {
+    if idx + 1 != n {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "unexpected trailing characters after 'Z' in UTCTime",
+      )
+    }
+    return
+  }
+  if chars[idx] == '+' || chars[idx] == '-' {
+    if canonical {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "CANONICAL-PER UTCTime must terminate with 'Z'",
+      )
+    }
+    idx = idx + 1
+    let tzh = match parse_fixed_digits(chars, idx, 2) {
+      Some(v) => v
+      None =>
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "UTCTime offset requires 4 digits HHMM",
+        )
+    }
+    let tzm = match parse_fixed_digits(chars, idx + 2, 2) {
+      Some(v) => v
+      None =>
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "UTCTime offset requires 4 digits HHMM",
+        )
+    }
+    if tzh > 23 || tzm > 59 || idx + 4 != n {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "invalid UTCTime timezone offset in '\{s}'",
+      )
+    }
+    return
+  }
+  raise make_error(
+    stage,
+    InvalidConstraint,
+    offset,
+    path,
+    "malformed UTCTime '\{s}'",
+  )
+}
+
+///|
+/// Validate ITU-T X.680 §38 / ISO 8601 `DURATION` string (`P[nY][nM][nD][T[nH][nM][nS]]` or `PnW`).
+pub fn validate_duration_syntax(
+  s : String,
+  stage : PerErrorStage,
+  offset : Int32,
+  path : String,
+) -> Unit raise {
+  let chars : Array[Char] = []
+  for ch in s {
+    chars.push(ch)
+  }
+  let n = chars.length()
+  let mut idx = 0
+  if idx < n && (chars[idx] == '+' || chars[idx] == '-') {
+    idx = idx + 1
+  }
+  if idx >= n || chars[idx] != 'P' {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "DURATION '\{s}' must start with 'P'",
+    )
+  }
+  idx = idx + 1
+  if idx >= n {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "DURATION '\{s}' must specify at least one unit after 'P'",
+    )
+  }
+  let mut in_time = false
+  let mut last_rank = 0
+  let mut units = 0
+  let mut saw_fraction = false
+  let mut saw_week = false
+  let mut time_units = 0
+
+  while idx < n {
+    if chars[idx] == 'T' {
+      if in_time || saw_week || saw_fraction {
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "invalid 'T' placement in DURATION '\{s}'",
+        )
+      }
+      in_time = true
+      last_rank = 0
+      idx = idx + 1
+      if idx >= n {
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "DURATION '\{s}' cannot end immediately after 'T'",
+        )
+      }
+      continue
+    }
+    if saw_fraction || saw_week {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "DURATION fractional or week component must be final in '\{s}'",
+      )
+    }
+    let d_start = idx
+    while idx < n && chars[idx] >= '0' && chars[idx] <= '9' {
+      idx = idx + 1
+    }
+    if idx == d_start {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "expected integer digits before unit designator in DURATION '\{s}'",
+      )
+    }
+    if idx < n && (chars[idx] == '.' || chars[idx] == ',') {
+      idx = idx + 1
+      let f_start = idx
+      while idx < n && chars[idx] >= '0' && chars[idx] <= '9' {
+        idx = idx + 1
+      }
+      if idx == f_start {
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "expected fractional digits in DURATION '\{s}'",
+        )
+      }
+      saw_fraction = true
+    }
+    if idx >= n {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "missing unit designator at end of DURATION '\{s}'",
+      )
+    }
+    let desig = chars[idx]
+    idx = idx + 1
+    if !in_time {
+      if desig == 'W' {
+        if units > 0 {
+          raise make_error(
+            stage,
+            InvalidConstraint,
+            offset,
+            path,
+            "DURATION 'W' cannot combine with Y/M/D units in '\{s}'",
+          )
+        }
+        saw_week = true
+      } else {
+        let rank = if desig == 'Y' {
+          1
+        } else if desig == 'M' {
+          2
+        } else if desig == 'D' {
+          3
+        } else {
+          0
+        }
+        if rank == 0 || rank <= last_rank {
+          raise make_error(
+            stage,
+            InvalidConstraint,
+            offset,
+            path,
+            "invalid or out-of-order date unit '\{desig}' in DURATION '\{s}'",
+          )
+        }
+        last_rank = rank
+      }
+    } else {
+      let rank = if desig == 'H' {
+        1
+      } else if desig == 'M' {
+        2
+      } else if desig == 'S' {
+        3
+      } else {
+        0
+      }
+      if rank == 0 || rank <= last_rank {
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "invalid or out-of-order time unit '\{desig}' in DURATION '\{s}'",
+        )
+      }
+      last_rank = rank
+      time_units = time_units + 1
+    }
+    units = units + 1
+  }
+  if units == 0 || (in_time && time_units == 0) {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "empty DURATION '\{s}'",
+    )
+  }
+}
+
+///|
+/// Validate ITU-T X.680 §38 / ISO 8601 `TIME` string after space removal.
+pub fn validate_time_syntax(
+  s : String,
+  stage : PerErrorStage,
+  offset : Int32,
+  path : String,
+) -> Unit raise {
+  let chars : Array[Char] = []
+  for ch in s {
+    chars.push(ch)
+  }
+  let n = chars.length()
+  if n < 2 {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "TIME '\{s}' is too short for an ISO 8601 representation",
+    )
+  }
+  if chars[0] == 'P' ||
+    (n >= 2 && (chars[0] == '+' || chars[0] == '-') && chars[1] == 'P') {
+    validate_duration_syntax(s, stage, offset, path)
+    return
+  }
+  let mut digits = 0
+  for i = 0; i < n; i = i + 1 {
+    let c = chars[i]
+    if c >= '0' && c <= '9' {
+      digits = digits + 1
+    } else if c == '-' ||
+      c == ':' ||
+      c == 'T' ||
+      c == 'Z' ||
+      c == '+' ||
+      c == '.' ||
+      c == ',' ||
+      c == '/' ||
+      c == 'W' {
+      if i + 1 < n &&
+        (c == ':' || c == '.' || c == ',' || c == 'T' || c == 'Z' || c == '/') &&
+        chars[i + 1] == c {
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "repeated separator '\{c}' in TIME '\{s}'",
+        )
+      }
+    } else {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "illegal non-ISO-8601 character '\{c}' in TIME '\{s}'",
+      )
+    }
+  }
+  if digits < 2 {
+    raise make_error(
+      stage,
+      InvalidConstraint,
+      offset,
+      path,
+      "TIME '\{s}' lacks numeric ISO 8601 fields",
+    )
+  }
+  // If formatted as HH:MM... clock time, verify hour/minute/second bounds
+  if n >= 5 && chars[2] == ':' {
+    let hh = match parse_fixed_digits(chars, 0, 2) {
+      Some(v) => v
+      None =>
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "invalid hour in TIME '\{s}'",
+        )
+    }
+    let mm = match parse_fixed_digits(chars, 3, 2) {
+      Some(v) => v
+      None =>
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "invalid minute in TIME '\{s}'",
+        )
+    }
+    if hh > 24 || mm > 59 || (hh == 24 && mm != 0) {
+      raise make_error(
+        stage,
+        InvalidConstraint,
+        offset,
+        path,
+        "clock out of range in TIME '\{s}'",
+      )
+    }
+    if n >= 8 && chars[5] == ':' {
+      let ss = match parse_fixed_digits(chars, 6, 2) {
+        Some(v) => v
+        None =>
+          raise make_error(
+            stage,
+            InvalidConstraint,
+            offset,
+            path,
+            "invalid second in TIME '\{s}'",
+          )
+      }
+      if ss > 60 || (hh == 24 && ss != 0) {
+        raise make_error(
+          stage,
+          InvalidConstraint,
+          offset,
+          path,
+          "second out of range in TIME '\{s}'",
+        )
+      }
+    }
+  }
+}

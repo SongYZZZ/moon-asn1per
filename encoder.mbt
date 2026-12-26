@@ -527,6 +527,11 @@ fn encode_time_utf8(
       "\{rule} string cannot be empty",
     )
   }
+  if rule == "DURATION" {
+    validate_duration_syntax(clean, Encode, w.bit_length(), path)
+  } else if rule == "TIME" {
+    validate_time_syntax(clean, Encode, w.bit_length(), path)
+  }
   let bytes = @utf8.encode(clean).to_array()
   if bytes.length() > ctx.budget.max_string_len {
     raise make_error(
@@ -1316,6 +1321,25 @@ fn encode_restricted_string(
       path,
       "\{kind.to_string()} cannot be empty",
     )
+  }
+  match kind {
+    GeneralizedTime =>
+      validate_generalized_time(
+        s,
+        ctx.variant.is_canonical(),
+        Encode,
+        w.bit_length(),
+        path,
+      )
+    UTCTime =>
+      validate_utc_time(
+        s,
+        ctx.variant.is_canonical(),
+        Encode,
+        w.bit_length(),
+        path,
+      )
+    _ => ()
   }
   let b = if ctx.variant.is_aligned() { eff.bits_aper } else { eff.bits_uper }
   let b64 = b.to_int64()

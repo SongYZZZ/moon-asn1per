@@ -2,6 +2,13 @@
 
 All notable changes to `SongYZZZ/moon-asn1per` are documented in this file.
 
+## [0.3.2] - 2026-12-26
+
+### Added
+- **`.asn` named integer value constant resolution (`asn_parser.mbt`)**: supported module-level integer value assignments (`maxNROfCells INTEGER ::= 32`, `aliasMax INTEGER ::= maxNROfCells`) across `INTEGER (min..max)` value-range constraints, `SIZE (min..max)` bounds, and `DEFAULT` field clauses.
+- **ITU-T X.680 §38/§46/§47 & X.690 §11.7/§11.8 calendar & `CANONICAL-PER` time validation (`real_oid.mbt`, `encoder.mbt`, `decoder.mbt`)**: added `validate_generalized_time`, `validate_utc_time`, `validate_duration_syntax`, and `validate_time_syntax` enforcing Gregorian leap-year calendar validity, timezone offset ranges, `CANONICAL-PER` (`CanonicalUper` / `CanonicalAper`) mandatory UTC `'Z'` & trailing-fractional-zero rejection on `GeneralizedTime` / `UTCTime`, and ISO 8601 unit ordering on `DURATION` (`P...T...` / `PnW`) and `TIME`.
+- **Toolchain & test suite update**: updated `.mbti` interface snapshots for `moon 0.1.20261218` / `moonc v1.0.0-rc3+59b6157b9`, expanding tests to **252/252** across `native`, `js`, and `wasm-gc` (`--deny-warn`) alongside **128/128** `asn1tools 0.169.0` differential verification.
+
 ## [0.3.1] - 2026-12-20
 
 ### Fixed

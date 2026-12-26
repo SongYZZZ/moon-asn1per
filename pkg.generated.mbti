@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "SongYZZZ/moon-asn1per"
 
 // Values
@@ -152,9 +152,17 @@ pub fn strip_program_name(Array[String]) -> Array[String]
 
 pub fn u64_bit_length(UInt64) -> Int32
 
+pub fn validate_duration_syntax(String, PerErrorStage, Int32, String) -> Unit raise
+
+pub fn validate_generalized_time(String, Bool, PerErrorStage, Int32, String) -> Unit raise
+
 pub fn validate_iri_syntax(String, Bool, PerErrorStage, Int32, String) -> Unit raise
 
 pub fn validate_schema(Schema) -> Result[Unit, PerError]
+
+pub fn validate_time_syntax(String, PerErrorStage, Int32, String) -> Unit raise
+
+pub fn validate_utc_time(String, Bool, PerErrorStage, Int32, String) -> Unit raise
 
 pub fn validate_value(Schema, String, PerValue, CodecBudget) -> Result[Unit, PerError]
 

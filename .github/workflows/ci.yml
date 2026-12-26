@@ -107,7 +107,7 @@ jobs:
         run: python3 scripts/diff_asn1tools.py
 
   registry-install:
-    name: Clean mooncakes.io Install (moon add SongYZZZ/moon-asn1per@0.3.1)
+    name: Clean mooncakes.io Install (moon add SongYZZZ/moon-asn1per@0.3.2)
     runs-on: ubuntu-latest
     steps:
       - uses: hustcer/setup-moonbit@v1.27
@@ -118,7 +118,7 @@ jobs:
           moon update
           moon new consumer
           cd consumer
-          moon add SongYZZZ/moon-asn1per@0.3.1
+          moon add SongYZZZ/moon-asn1per@0.3.2
           echo "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  .mooncakes/SongYZZZ/moon-asn1per/LICENSE" | sha256sum -c -
           cat > cmd/main/moon.pkg <<'EOF'
           import {
